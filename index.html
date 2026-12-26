@@ -30,11 +30,12 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 details{color:var(--dim);font-size:14px}summary{min-height:44px;display:flex;align-items:center}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;font-size:13px;background:var(--card);padding:12px;border-radius:12px}
 .note{color:var(--dim);font-size:14px}
-[hidden]{display:none!important}#envio p{margin:0;align-self:center;flex:1 1 140px}
+#av{background:var(--red);color:#1a0401;font-weight:700;font-size:20px;border-radius:16px;padding:16px;margin:14px 0 0}[hidden]{display:none!important}#envio p{margin:0;align-self:center;flex:1 1 140px}
 </style>
 </head>
 <body><main>
 <header><div><h1>Carro ao vivo</h1><p id="st" role="status">Ligue a ignição e toque em Conectar</p></div><button id="go">Conectar</button></header>
+<p id="av" role="alert" hidden></p>
 <section class="hero"><b id="rpm">–</b><span>rpm</span><div class="bar"><i id="rb"></i></div></section>
 <section id="g"></section>
 <div class="row"><button id="fa" disabled>Ler falhas</button><button id="cp">Copiar diagnóstico</button></div>
@@ -42,4 +43,4 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;f
 <p id="dtc" role="status"></p>
 <details><summary>Conversa com o leitor</summary><pre id="log"></pre></details>
 <p class="note">Só leitura: esta página não apaga falhas nem grava nada no carro. Os números só saem do celular se você ligar o envio. Feche o Car Scanner antes. Não olhe para a tela enquanto dirige.</p>
-</main><script src="obd.js?v=2"></script></body></html>
+</main><script src="obd.js?v=3"></script></body></html>

@@ -4,30 +4,48 @@ const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
 const SERV = [u16('18f0'), 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', u16('fff0'), u16('ffe0'), u16('ffe5'), '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
 
-const A = (d, i = 0) => d[i], W = d => d[0] * 256 + d[1];
+const A = (d, i = 0) => d[i], W = (d, i = 0) => d[i] * 256 + d[i + 1], S = d => W(d) > 32767 ? W(d) - 65536 : W(d);
+// código: [chave, nome, unidade, conta, casas, bytes]
 const PID = {
   '0C': ['rpm', 'Rotação', 'rpm', d => W(d) / 4, 0, 2],
   '0B': ['map', 'Pressão no coletor', 'kPa', d => A(d), 0, 1],
   '0D': ['kmh', 'Velocidade', 'km/h', d => A(d), 0, 1],
-  '05': ['agua', 'Água do motor', '°C', d => A(d) - 40, 0, 1],
-  '42': ['ecu', 'Tensão no módulo', 'V', d => W(d) / 1000, 1, 2],
-  '0F': ['ar', 'Ar na admissão', '°C', d => A(d) - 40, 0, 1],
-  '5C': ['oleo', 'Óleo do motor', '°C', d => A(d) - 40, 0, 1],
-  '04': ['carga', 'Carga do motor', '%', d => A(d) / 2.55, 0, 1],
-  '11': ['borb', 'Borboleta', '%', d => A(d) / 2.55, 0, 1],
   '0E': ['ponto', 'Avanço de ignição', '°', d => A(d) / 2 - 64, 1, 1],
+  '11': ['borb', 'Borboleta', '%', d => A(d) / 2.55, 0, 1],
+  '04': ['carga', 'Carga do motor', '%', d => A(d) / 2.55, 0, 1],
+  '34': ['lamr', 'Lambda real', 'λ', d => W(d) / 32768, 2, 4],
+  '24': ['lamr', 'Lambda real', 'λ', d => W(d) / 32768, 2, 4],
   '44': ['lamb', 'Lambda pedido', 'λ', d => W(d) / 32768, 2, 2],
+  '23': ['trilho', 'Pressão da injeção', 'bar', d => W(d) / 10, 0, 2],
+  '59': ['trilho', 'Pressão da injeção', 'bar', d => W(d) / 10, 0, 2],
+  '0A': ['baixa', 'Bomba de baixa', 'bar', d => A(d) * 3 / 100, 1, 1],
+  '42': ['ecu', 'Tensão no módulo', 'V', d => W(d) / 1000, 1, 2],
   '06': ['stft', 'Correção curta', '%', d => A(d) / 1.28 - 100, 1, 1],
   '07': ['ltft', 'Correção longa', '%', d => A(d) / 1.28 - 100, 1, 1],
+  '05': ['agua', 'Água do motor', '°C', d => A(d) - 40, 0, 1],
+  '0F': ['ar', 'Ar na admissão', '°C', d => A(d) - 40, 0, 1],
+  '5C': ['oleo', 'Óleo do motor', '°C', d => A(d) - 40, 0, 1],
   '52': ['eta', 'Etanol no tanque', '%', d => A(d) / 2.55, 0, 1],
   '33': ['baro', 'Pressão do ar', 'kPa', d => A(d), 0, 1],
 };
-const FAST = ['0C', '0B', '0D'];
+// Leitura própria da VW (serviço 22, só leitura). Códigos vistos em outros motores do grupo:
+// a página testa cada um neste carro e marca "a confirmar" enquanto não bater com o dado padrão.
+const DID = {
+  '200A': ['ret1', 'Retardo cil. 1', '°', d => S(d) / 100, 1, 2],
+  '200B': ['ret2', 'Retardo cil. 2', '°', d => S(d) / 100, 1, 2],
+  '200C': ['ret3', 'Retardo cil. 3', '°', d => S(d) / 100, 1, 2],
+  '200D': ['ret4', 'Retardo cil. 4', '°', d => S(d) / 100, 1, 2],
+  '202A': ['pturbo', 'Turbo medido (abs.)', 'kPa', d => W(d) / 10, 0, 2],
+  '2029': ['palvo', 'Turbo pedido (abs.)', 'kPa', d => W(d) / 10, 0, 2],
+  '2004': ['ponto1', 'Avanço cil. 1', '°', d => S(d) / 100, 1, 2],
+};
+const RAPIDO = ['0C', '0B', '0D', '0E', '11', '04'], MEDIO = ['34', '24', '44', '23', '59', '42', '06'];
+const LENTO = ['05', '0F', '5C', '07', '52', '33', '0A'];
 // Trava: só comandos de leitura e de configuração do próprio leitor saem daqui.
-const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01[0-9A-F]{2}|03)$/;
+const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}|22(20(0[ABCD4]|2A|29)){1,3}|03)$/;
 
-let dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false;
-const val = {};
+let dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], certo = false, info = null, som;
+const val = {}; let am = [];
 
 const log = s => { lines.push(new Date().toLocaleTimeString('pt-BR') + ' ' + s); if (lines.length > 400) lines.splice(0, 100); if (!on || lines.length % 20 === 0) $('log').textContent = lines.slice(-120).join('\n'); };
 const st = (t, c = '') => { $('st').textContent = t; $('st').className = c; };
@@ -57,14 +75,18 @@ async function cmd(c, ms = 3000) {
   if (!on) log(c + ' → ' + r.replace(/[\r\n]+/g, ' | '));
   return r;
 }
-// Bytes depois do eco "41 XX", ou null quando o carro não tem o dado.
-function dados(r, pid) {
-  for (const l of r.split(/[\r\n]+/)) {
-    const h = l.replace(/\s/g, '').toUpperCase(), i = h.indexOf('41' + pid);
-    if (i === 0 && /^[0-9A-F]+$/.test(h)) return h.slice(4).match(/../g)?.map(x => parseInt(x, 16)) ?? null;
-  }
-  return null;
+// Junta a resposta em bytes, com uma linha ou com vários quadros ("00E", "0:…", "1:…").
+function bytes(r) {
+  const ls = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').toUpperCase()).filter(Boolean);
+  let h;
+  if (ls.some(l => /^[0-9A-F]:/.test(l))) {
+    h = ls.filter(l => /^[0-9A-F]:/.test(l)).map(l => l.slice(2)).join('');
+    const n = ls.find(l => /^[0-9A-F]{3}$/.test(l)); if (n) { if (h.length < parseInt(n, 16) * 2) return null; h = h.slice(0, parseInt(n, 16) * 2); }
+  } else h = ls.find(l => /^(41|62)[0-9A-F]+$/.test(l)) ?? '';
+  return /^([0-9A-F]{2})+$/.test(h) ? h.match(/../g).map(x => parseInt(x, 16)) : null;
 }
+const dados = (r, pid) => { const b = bytes(r); return b && b[0] === 0x41 && b[1] === parseInt(pid, 16) ? b.slice(2) : null; };
+const hx = n => n.toString(16).toUpperCase().padStart(2, '0');
 
 async function canal(srv) {
   const list = [];
@@ -99,33 +121,72 @@ async function liga() {
   // Em CAN de 11 bits, pergunta só ao módulo do motor.
   if (/6$/.test(await cmd('ATDPN'))) { await cmd('ATSH7E0'); if (!dados(await cmd('0100', 5000), '00')) throw Error('O módulo do motor não respondeu.'); }
   sup = new Set();
-  for (const b of ['00', '20', '40']) {
+  for (const b of ['00', '20', '40', '60', '80']) {
     if (b !== '00' && !sup.has(b)) break;
     const d = dados(await cmd('01' + b), b); if (!d) break;
     for (let i = 0; i < 32; i++) if (d[i >> 3] >> (7 - i % 8) & 1) sup.add((parseInt(b, 16) + i + 1).toString(16).toUpperCase().padStart(2, '0'));
   }
   log('Dados que o carro oferece: ' + [...sup].join(' '));
+  // Escolhe um sensor quando há dois códigos para o mesmo dado, e testa os códigos da VW.
+  if (sup.has('34')) sup.delete('24'); if (sup.has('23')) sup.delete('59');
+  dids = []; const cru = {};
+  for (const c in DID) { try { const r = await cmd('22' + c), b = bytes(r); cru[c] = r.replace(/\s+/g, ' ').slice(0, 40); if (b && b[0] === 0x62 && hx(b[1]) + hx(b[2]) === c && b.length === 5) { dids.push(c); val[DID[c][0]] = DID[c][3](b.slice(3)); } } catch (e) { cru[c] = e.message; } }
+  const pt = dados(await cmd('010E'), '0E'); certo = dids.includes('2004') && !!pt && Math.abs(PID['0E'][3](pt) - val.ponto1) < 8;
+  info = { sup: [...sup].join(' '), vw: cru, certo }; junta = true; erroJunta = 0; am = [];
   monta(); tries = 0; on = true; st('Ao vivo', 'ok'); $('fa').disabled = false;
   try { await navigator.wakeLock?.request('screen'); } catch { /* opcional */ }
   laco();
 }
 
 function monta() {
-  const c = Object.keys(PID).filter(p => sup.has(p) && p !== '0C' && p !== '33').map(p => PID[p]);
-  if (sup.has('0B') && sup.has('33')) c.unshift(['turbo', 'Pressão do turbo', 'bar']);
-  c.splice(3, 0, ['bat', 'Tensão no leitor', 'V']);
-  $('g').replaceChildren(...c.map(([k, n, u]) => { const d = document.createElement('div'), s = document.createElement('small'), b = document.createElement('b'), e = document.createElement('em'); s.textContent = n; b.textContent = '–'; b.id = 'v_' + k; e.textContent = u; d.append(s, b, e); return d; }));
+  const ped = [];
+  const p = (o, l) => l.filter(c => o === DID ? dids.includes(c) : sup.has(c)).forEach(c => ped.push(o[c]));
+  if (sup.has('0B') && sup.has('33')) ped.push(['turbo', 'Pressão do turbo', 'bar']);
+  p(PID, ['34', '24', '44', '23', '59', '0A', '0E']); p(DID, ['200A', '200B', '200C', '200D', '202A', '2029']);
+  ped.push(['bat', 'Tensão no leitor', 'V']); p(PID, ['42', '05', '0F', '5C', '0D', '0B', '11', '04', '06', '07', '52']);
+  $('g').replaceChildren(...ped.map(([k, n, u]) => { const d = document.createElement('div'), s = document.createElement('small'), b = document.createElement('b'), e = document.createElement('em'); s.textContent = n + (!certo && /^(ret|pturbo|palvo)/.test(k) ? ' (a confirmar)' : ''); b.textContent = '–'; b.id = 'v_' + k; e.textContent = u; d.append(s, b, e); return d; }));
 }
-const mostra = (k, v, c = 0) => { val[k] = v; const e = $('v_' + k); if (e) e.textContent = v.toFixed(c).replace('.', ','); };
-
-async function le(p) {
-  const d = dados(await cmd('01' + p), p), [k, , , f, c, n] = PID[p];
-  if (!d || d.length < n) return;
-  const v = f(d); mostra(k, v, c);
+const mostra = (k, v, c = 0) => { val[k] = v; const e = $('v_' + k); if (e) e.textContent = v.toFixed(c).replace('.', ',').replace(/^-(0(,0+)?)$/, '$1'); };
+function usa(d, tab, cod) {
+  const [k, , , f, c] = tab[cod], v = f(d); mostra(k, v, c);
   if (k === 'rpm') { $('rpm').textContent = Math.round(v); $('rb').style.transform = `scaleX(${Math.min(1, v / 7000)})`; }
   if (k === 'map' && val.baro) mostra('turbo', (v - val.baro) / 100, 2);
-  if (k === 'agua') $('v_agua')?.parentNode.classList.toggle('hot', v >= 110);
 }
+// Lê vários dados num pedido só; se o carro não aceitar, volta a pedir um por um.
+async function le(l) {
+  l = l.filter(p => sup.has(p)); if (!l.length) return;
+  if (junta && l.length > 1) {
+    const b = bytes(await cmd('01' + l.join(''))); let i = 1, n = 0;
+    if (b && b[0] === 0x41) while (i < b.length) { const p = hx(b[i]), t = PID[p]; if (!t || i + t[5] >= b.length) break; usa(b.slice(i + 1, i + 1 + t[5]), PID, p); i += 1 + t[5]; n++; }
+    if (n >= l.length) { erroJunta = 0; return; }
+    if (++erroJunta < 3) return;
+    junta = false; info.junta = false; log('O carro não aceita pedidos juntos: lendo um por um');
+  }
+  for (const p of l) { const d = dados(await cmd('01' + p), p); if (d && d.length >= PID[p][5]) usa(d, PID, p); }
+}
+async function leVW(l) {
+  l = l.filter(c => dids.includes(c)); if (!l.length) return;
+  if (junta) {
+    const b = bytes(await cmd('22' + l.join('')));
+    if (b && b[0] === 0x62 && b.length === 1 + 4 * l.length) { for (let i = 1; i < b.length; i += 4) { const c = hx(b[i]) + hx(b[i + 1]); if (l.includes(c)) usa(b.slice(i + 2, i + 4), DID, c); } return; }
+  }
+  for (const c of l) { const b = bytes(await cmd('22' + c)); if (b && b[0] === 0x62 && b.length === 5) usa(b.slice(3), DID, c); }
+}
+// Avisos na hora. Limites conservadores nossos, não do preparador.
+const conta = {}; let mudo = 0;
+function vigia() {
+  const forte = val.borb > 60 && val.map > 140, r = [];
+  if (val.agua >= 110) r.push('Água a ' + Math.round(val.agua) + ' °C');
+  if (forte && val.lamr > (val.lamb ?? 1) + .08) r.push('Mistura pobre na carga');
+  if (forte && certo && Math.min(val.ret1 ?? 0, val.ret2 ?? 0, val.ret3 ?? 0, val.ret4 ?? 0) <= -6) r.push('Retardo alto por detonação');
+  for (const k of ['Água', 'Mistura', 'Retardo']) conta[k] = r.some(x => x.startsWith(k)) ? (conta[k] ?? 0) + 1 : 0;
+  const v = r.filter(x => conta[x.split(' ')[0]] >= 3);
+  $('v_agua')?.parentNode.classList.toggle('hot', val.agua >= 110);
+  if (v.length) { val.aviso = 1; $('av').textContent = v.join(' · ') + '. Alivie o pé.'; $('av').hidden = false; if (Date.now() > mudo) { mudo = Date.now() + 4000; bipe(); } } else { delete val.aviso; $('av').hidden = Date.now() > mudo + 4000; }
+}
+function bipe() { try { for (let i = 0; i < 3; i++) { const o = som.createOscillator(), g = som.createGain(); o.frequency.value = 1100; g.gain.value = .5; o.connect(g).connect(som.destination); o.start(som.currentTime + i * .25); o.stop(som.currentTime + i * .25 + .15); } } catch { /* sem som */ } }
+const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'ret1', 'ret2', 'ret3', 'ret4', 'pturbo', 'palvo'];
+const red = v => v === undefined ? null : Math.round(v * 100) / 100;
 async function falhas() {
   const r = await cmd('03', 6000);
   log('03 → ' + r.replace(/[\r\n]+/g, ' | '));
@@ -139,16 +200,18 @@ async function falhas() {
   codigos = c; $('dtc').textContent = n ? `Falhas do motor (${n}): ${c.join(', ')}` : 'Nenhuma falha confirmada no motor.';
 }
 async function laco() {
-  const fast = FAST.filter(p => sup.has(p)), slow = Object.keys(PID).filter(p => sup.has(p) && !FAST.includes(p)).concat('RV');
-  if (sup.has('33')) slow.unshift('33');
   let i = 0, err = 0;
   while (on) {
     try {
       if (faults) { faults = false; await falhas(); $('fa').disabled = false; }
-      for (const p of fast) await le(p);
-      const p = slow[i++ % slow.length];
-      if (p === 'RV') { const m = (await cmd('ATRV')).match(/\d+\.\d+/); if (m) mostra('bat', +m[0], 1); } else await le(p);
-      err = 0;
+      await le(RAPIDO);
+      await le(MEDIO);
+      await leVW(['200A', '200B', '200C']); await leVW(['200D', '202A', '2029']);
+      if (i % 12 === 0) await le(LENTO.slice(0, 6)); else if (i % 12 === 6) { await le(['0A']); const m = (await cmd('ATRV')).match(/\d+\.\d+/); if (m) mostra('bat', +m[0], 1); }
+      i++; err = 0;
+      if (!on) return;
+      vigia();
+      if (cfg && manda) { am.push([Date.now(), ...COL.map(k => red(val[k]))]); if (am.length > 400) am.splice(0, 100); }
     } catch (e) {
       if (!on) return;
       log('Erro: ' + e.message); await pausa(300);
@@ -157,7 +220,7 @@ async function laco() {
   }
 }
 
-function limpa() { on = false; $('fa').disabled = true; if (wait) { clearTimeout(wait.t); wait.no(Error('Conexão caiu')); wait = null; } $('rpm').textContent = '–'; $('rb').style.transform = 'scaleX(0)'; document.querySelectorAll('#g b').forEach(b => b.textContent = '–'); for (const k in val) delete val[k]; codigos = null; }
+function limpa() { on = false; $('fa').disabled = true; if (wait) { clearTimeout(wait.t); wait.no(Error('Conexão caiu')); wait = null; } $('rpm').textContent = '–'; $('rb').style.transform = 'scaleX(0)'; document.querySelectorAll('#g b').forEach(b => b.textContent = '–'); for (const k in val) delete val[k]; codigos = null; $('av').hidden = true; }
 let ocupado = false;
 async function tenta() {
   if (ocupado) return; ocupado = true;
@@ -175,6 +238,7 @@ async function caiu() {
 $('go').onclick = async () => {
   if ($('go').textContent === 'Parar') { closing = true; limpa(); try { dev.gatt.disconnect(); } catch { /* já caiu */ } $('go').textContent = 'Conectar'; return st('Parado'); }
   if (!navigator.bluetooth) return st('Este navegador não tem Bluetooth. Abra esta página no Bluefy.', 'er');
+  try { som ??= new (window.AudioContext || window.webkitAudioContext)(); som.resume(); } catch { /* sem som */ }
   try {
     const d = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERV });
     if (d !== dev) d.addEventListener('gattserverdisconnected', caiu);
@@ -201,12 +265,17 @@ $('en').onclick = () => { manda = !manda; guarda('manda', manda ? '1' : '0'); pi
 setInterval(async () => {
   if (!cfg || !manda || !on || enviando || !Object.keys(val).length) return;
   enviando = true;
-  const d = {}; for (const k in val) d[k] = Math.round(val[k] * 100) / 100;
+  const d = {}; for (const k in val) d[k] = red(val[k]);
   if (codigos) d.falhas = codigos;
+  // As amostras só saem da fila quando o servidor confirma: sem sinal, esperam (até ~1 min).
+  const lote = am.slice(0, 150), ini = info;
+  if (lote.length) d.am = { c: COL, t0: lote[0][0], l: lote.map(([t, ...v]) => [t - lote[0][0], ...v]) };
+  if (ini) d.info = ini;
   const ab = new AbortController(), t = setTimeout(() => ab.abort(), 5000);
   try {
     const r = await fetch(cfg.u + '/rest/v1/rpc/carro_envia', { method: 'POST', signal: ab.signal, headers: { apikey: cfg.k, 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: cfg.c, dados: d }) });
     if (!r.ok) throw Error('servidor ' + r.status);
+    am = am.filter(x => !lote.includes(x)); if (info === ini) info = null;
     okEm = Date.now(); if (manda) pinta('Enviando ao vivo');
   } catch (e) { if (manda) pinta(Date.now() - okEm > 8000 ? 'Sem envio: ' + (e.name === 'AbortError' ? 'internet lenta' : e.message) : undefined); }
   clearTimeout(t); enviando = false;
