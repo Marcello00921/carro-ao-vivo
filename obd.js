@@ -129,14 +129,14 @@ async function le(p) {
 async function falhas() {
   const r = await cmd('03', 6000);
   log('03 → ' + r.replace(/[\r\n]+/g, ' | '));
-  if (/NO DATA/.test(r)) return $('dtc').textContent = 'O carro não informou falhas do motor.';
+  if (/NO DATA/.test(r)) { codigos = null; return $('dtc').textContent = 'O carro não informou falhas do motor.'; };
   // CAN: junta os quadros ("0:43…", "1:…"); a contagem vem logo depois do 43.
   const ls = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').toUpperCase());
   const h = ls.some(l => /^\d:/.test(l)) ? ls.filter(l => /^[0-9A-F]:/.test(l)).map(l => l.slice(2)).join('') : ls.find(l => l.startsWith('43')) || '';
   if (!h.startsWith('43')) return $('dtc').textContent = 'Não entendi a resposta de falhas. Copie o diagnóstico.';
   const n = parseInt(h.slice(2, 4), 16), c = [];
   for (let i = 0; i < n; i++) { const x = h.slice(4 + i * 4, 8 + i * 4); if (x.length < 4) break; const a = parseInt(x[0], 16); c.push('PCBU'[a >> 2] + (a & 3) + x.slice(1)); }
-  $('dtc').textContent = n ? `Falhas do motor (${n}): ${c.join(', ')}` : 'Nenhuma falha confirmada no motor.';
+  codigos = c; $('dtc').textContent = n ? `Falhas do motor (${n}): ${c.join(', ')}` : 'Nenhuma falha confirmada no motor.';
 }
 async function laco() {
   const fast = FAST.filter(p => sup.has(p)), slow = Object.keys(PID).filter(p => sup.has(p) && !FAST.includes(p)).concat('RV');
@@ -157,7 +157,7 @@ async function laco() {
   }
 }
 
-function limpa() { on = false; $('fa').disabled = true; if (wait) { clearTimeout(wait.t); wait.no(Error('Conexão caiu')); wait = null; } $('rpm').textContent = '–'; $('rb').style.transform = 'scaleX(0)'; document.querySelectorAll('#g b').forEach(b => b.textContent = '–'); for (const k in val) delete val[k]; }
+function limpa() { on = false; $('fa').disabled = true; if (wait) { clearTimeout(wait.t); wait.no(Error('Conexão caiu')); wait = null; } $('rpm').textContent = '–'; $('rb').style.transform = 'scaleX(0)'; document.querySelectorAll('#g b').forEach(b => b.textContent = '–'); for (const k in val) delete val[k]; codigos = null; }
 let ocupado = false;
 async function tenta() {
   if (ocupado) return; ocupado = true;
@@ -182,6 +182,36 @@ $('go').onclick = async () => {
   } catch (e) { log('Escolha: ' + e.message); return st('Nenhum leitor escolhido', 'er'); }
   closing = false; tries = 0; tenta();
 };
+// Envio opcional. O endereço e a chave chegam pelo link pessoal (#…), nunca pelo código.
+let cfg = null, manda = true, enviando = false, okEm = 0, codigos = null;
+function guarda(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); return true; } catch { return null; } }
+function leCfg() {
+  const h = location.hash.slice(1); let t = h || guarda('cfg');
+  if (!t) return;
+  try {
+    const c = JSON.parse(atob(t.replace(/-/g, '+').replace(/_/g, '/')));
+    if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(c.u) || !c.k || !c.c) throw 0;
+    cfg = c; if (h) manda = true; else manda = guarda('manda') !== '0';
+    if (h && guarda('cfg', t)) { guarda('manda', '1'); history.replaceState(null, '', location.pathname + location.search); }
+    pinta();
+  } catch { if (h) st('Link de envio inválido', 'er'); }
+}
+function pinta(t) { $('envio').hidden = !cfg; $('en').textContent = manda ? 'Parar envio' : 'Enviar ao Claude'; $('es').textContent = t ?? (manda ? 'Envio ligado' : 'Envio desligado'); }
+$('en').onclick = () => { manda = !manda; guarda('manda', manda ? '1' : '0'); pinta(); };
+setInterval(async () => {
+  if (!cfg || !manda || !on || enviando || !Object.keys(val).length) return;
+  enviando = true;
+  const d = {}; for (const k in val) d[k] = Math.round(val[k] * 100) / 100;
+  if (codigos) d.falhas = codigos;
+  const ab = new AbortController(), t = setTimeout(() => ab.abort(), 5000);
+  try {
+    const r = await fetch(cfg.u + '/rest/v1/rpc/carro_envia', { method: 'POST', signal: ab.signal, headers: { apikey: cfg.k, 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: cfg.c, dados: d }) });
+    if (!r.ok) throw Error('servidor ' + r.status);
+    okEm = Date.now(); if (manda) pinta('Enviando ao vivo');
+  } catch (e) { if (manda) pinta(Date.now() - okEm > 8000 ? 'Sem envio: ' + (e.name === 'AbortError' ? 'internet lenta' : e.message) : undefined); }
+  clearTimeout(t); enviando = false;
+}, 2000);
+addEventListener('hashchange', leCfg); leCfg();
 $('fa').onclick = () => { faults = true; $('fa').disabled = true; $('dtc').textContent = 'Lendo falhas…'; };
 $('cp').onclick = async () => { const t = lines.join('\n'); $('log').textContent = t; try { await navigator.clipboard.writeText(t); $('cp').textContent = 'Copiado'; } catch { document.querySelector('details').open = true; $('cp').textContent = 'Copie o texto abaixo'; } setTimeout(() => $('cp').textContent = 'Copiar diagnóstico', 2500); };
 if (!navigator.bluetooth) st('Este navegador não tem Bluetooth. Abra esta página no Bluefy.', 'er');

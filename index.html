@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'none'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src https://*.supabase.co; img-src data:">
 <title>Carro ao vivo</title>
 <style>
 :root{color-scheme:dark;--bg:#111110;--card:#1c1b1a;--ink:#f6f4f1;--dim:#a39e97;--red:#ff4b33;--ok:#7ddc9a}
@@ -30,6 +30,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 details{color:var(--dim);font-size:14px}summary{min-height:44px;display:flex;align-items:center}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;font-size:13px;background:var(--card);padding:12px;border-radius:12px}
 .note{color:var(--dim);font-size:14px}
+[hidden]{display:none!important}#envio p{margin:0;align-self:center;flex:1 1 140px}
 </style>
 </head>
 <body><main>
@@ -37,7 +38,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;f
 <section class="hero"><b id="rpm">–</b><span>rpm</span><div class="bar"><i id="rb"></i></div></section>
 <section id="g"></section>
 <div class="row"><button id="fa" disabled>Ler falhas</button><button id="cp">Copiar diagnóstico</button></div>
+<div class="row" id="envio" hidden><button id="en"></button><p id="es" class="note" role="status"></p></div>
 <p id="dtc" role="status"></p>
 <details><summary>Conversa com o leitor</summary><pre id="log"></pre></details>
-<p class="note">Só leitura: esta página não apaga falhas nem grava nada no carro, e não envia dados para fora do celular. Feche o Car Scanner antes. Não olhe para a tela enquanto dirige.</p>
-</main><script src="obd.js"></script></body></html>
+<p class="note">Só leitura: esta página não apaga falhas nem grava nada no carro. Os números só saem do celular se você ligar o envio. Feche o Car Scanner antes. Não olhe para a tela enquanto dirige.</p>
+</main><script src="obd.js?v=2"></script></body></html>
