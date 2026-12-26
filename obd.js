@@ -1,5 +1,5 @@
 'use strict';
-const VERSAO = 5;
+const VERSAO = 6;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -49,10 +49,10 @@ const RAPIDO = ['0C', '0B', '0D', '0E', '11', '04'], MEDIO = ['34', '24', '44', 
 const LENTO = ['05', '0F', '46', '07', '52', '33'], LENTO2 = ['01', '3C', '43', '5C', '0A'];
 const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do módulo do motor
 // Trava: só comandos de leitura e de configuração do próprio leitor saem daqui.
-const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}|22F1(87|89|9E|97)|22(20(0[ABCD4]|2A|29)){1,3}|06A[0-5]|03|07|0A)$/;
+const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22F1(87|89|9E|97)|22(20(0[ABCD4]|2A|29)){1,3}|06A[0-5]|03|07|0A)$/;
 const SIGNIF = { P0300: 'falha de ignição em vários cilindros', P0301: 'falha de ignição no cilindro 1', P0302: 'falha de ignição no cilindro 2', P0303: 'falha de ignição no cilindro 3', P0304: 'falha de ignição no cilindro 4', P0087: 'pressão de combustível baixa', P0088: 'pressão de combustível alta', P0171: 'mistura pobre', P0172: 'mistura rica', P0234: 'pressão do turbo acima do pedido', P0299: 'pressão do turbo abaixo do pedido', P0420: 'catalisador com baixa eficiência' };
 
-let dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], certo = false, info = null, som, cils = [], mfAnt = {}, mfEm = 0, novo = '', novoEm = 0, nfAnt = null;
+let dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], certo = false, info = null, som, cils = [], mfAnt = {}, mfEm = 0, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
 const val = {}; let am = [];
 
 const log = s => { lines.push(new Date().toLocaleTimeString('pt-BR') + ' ' + s); if (lines.length > 400) lines.splice(0, 100); if (!on || lines.length % 20 === 0) $('log').textContent = lines.slice(-120).join('\n'); };
@@ -155,8 +155,9 @@ async function liga() {
   cils = []; mfAnt = {};
   for (const n of [1, 2, 3, 4]) { const c = '06A' + (n + 1); try { const r = await cmd(c, 5000); cru[c] = r.replace(/\s+/g, ' ').slice(0, 160); const v = ignicao(r, n); if (v !== null) { cils.push(n); mfAnt[n] = v; val['mf' + n] = v; } } catch (e) { cru[c] = e.message; } }
   nfAnt = null; faults = true;
+  let vel = null; try { vel = await calibra(); } catch (e) { vel = e.message; }
   const pt = dados(await cmd('010E'), '0E'); certo = dids.includes('2004') && !!pt && Math.abs(PID['0E'][3](pt) - val.ponto1) < 8;
-  info = { versao: VERSAO, sup: [...sup].join(' '), vw: cru, certo }; junta = true; erroJunta = 0; am = [];
+  info = { versao: VERSAO, vel, sup: [...sup].join(' '), vw: cru, certo }; junta = true; erroJunta = 0; am = [];
   monta(); tries = 0; on = true; st('Ao vivo', 'ok'); $('fa').disabled = false;
   try { await navigator.wakeLock?.request('screen'); } catch { /* opcional */ }
   laco();
@@ -176,13 +177,26 @@ function usa(d, tab, cod) {
   if (k === 'rpm') { $('rpm').textContent = Math.round(v); $('rb').style.transform = `scaleX(${Math.min(1, v / 7000)})`; }
   if (k === 'map' && val.baro) mostra('turbo', (v - val.baro) / 100, 2);
 }
+// Quantos quadros a resposta ocupa. Dizer isso ao leitor evita que ele fique esperando mais dados.
+const quadros = l => { const n = 1 + l.reduce((s, p) => s + 1 + PID[p][5], 0); return n <= 7 ? 1 : 1 + Math.ceil((n - 6) / 7); };
+const completo = (r, l) => { const b = bytes(r); let i = 1; if (!b || b[0] !== 0x41) return false; for (const p of l) { if (hx(b[i] ?? 0) !== p) return false; i += 1 + PID[p][5]; } return b.length >= i; };
+// Mede os dois jeitos neste carro e só usa o curto se vier completo e for mais rápido.
+async function calibra() {
+  const l = RAPIDO.filter(p => sup.has(p)), base = '01' + l.join(''), n = quadros(l); curto = false; erroCurto = 0;
+  if (l.length < 2 || n > 15) return null;
+  const mede = async c => { let ok = 0; const t = performance.now(); for (let i = 0; i < 5; i++) if (completo(await cmd(c), l)) ok++; return [ok, Math.round((performance.now() - t) / 5)]; };
+  const a = await mede(base), b = await mede(base + n.toString(16).toUpperCase());
+  curto = b[0] === 5 && b[1] < a[1] * .95;
+  return { normal: a, curto: b, usa: curto };
+}
 // Lê vários dados num pedido só; se o carro não aceitar, volta a pedir um por um.
 async function le(l) {
   l = l.filter(p => sup.has(p)); if (!l.length) return;
   if (junta && l.length > 1) {
-    const b = bytes(await cmd('01' + l.join(''))); let i = 1, n = 0;
+    const q = quadros(l), b = bytes(await cmd('01' + l.join('') + (curto && q < 16 ? q.toString(16).toUpperCase() : ''))); let i = 1, n = 0;
     if (b && b[0] === 0x41) while (i < b.length) { const p = hx(b[i]), t = PID[p]; if (!t || i + t[5] >= b.length) break; usa(b.slice(i + 1, i + 1 + t[5]), PID, p); i += 1 + t[5]; n++; }
     if (n >= l.length) { erroJunta = 0; return; }
+    if (curto) { if (++erroCurto >= 3) { curto = false; log('Pedido curto falhou: voltando ao normal'); } return; }
     if (++erroJunta < 3) return;
     junta = false; info.junta = false; log('O carro não aceita pedidos juntos: lendo um por um');
   }
@@ -317,7 +331,7 @@ setInterval(async () => {
     okEm = Date.now(); if (manda) pinta('Enviando ao vivo');
   } catch (e) { if (manda) pinta(Date.now() - okEm > 8000 ? 'Sem envio: ' + (e.name === 'AbortError' ? 'internet lenta' : e.message) : undefined); }
   clearTimeout(t); enviando = false;
-}, 2000);
+}, 1200);
 addEventListener('hashchange', leCfg); leCfg();
 $('fa').onclick = () => { faults = true; $('fa').disabled = true; $('dtc').textContent = 'Lendo falhas…'; };
 $('cp').onclick = async () => { const t = lines.join('\n'); $('log').textContent = t; try { await navigator.clipboard.writeText(t); $('cp').textContent = 'Copiado'; } catch { document.querySelector('details').open = true; $('cp').textContent = 'Copie o texto abaixo'; } setTimeout(() => $('cp').textContent = 'Copiar diagnóstico', 2500); };
