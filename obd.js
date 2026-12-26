@@ -1,4 +1,5 @@
 'use strict';
+const VERSAO = 4;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -24,6 +25,10 @@ const PID = {
   '07': ['ltft', 'Correção longa', '%', d => A(d) / 1.28 - 100, 1, 1],
   '05': ['agua', 'Água do motor', '°C', d => A(d) - 40, 0, 1],
   '0F': ['ar', 'Ar na admissão', '°C', d => A(d) - 40, 0, 1],
+  '46': ['fora', 'Ar de fora', '°C', d => A(d) - 40, 0, 1],
+  '3C': ['cat', 'Catalisador', '°C', d => W(d) / 10 - 40, 0, 2],
+  '49': ['pedal', 'Acelerador', '%', d => A(d) / 2.55, 0, 1],
+  '43': ['cabs', 'Carga absoluta', '%', d => W(d) / 2.55, 0, 2],
   '5C': ['oleo', 'Óleo do motor', '°C', d => A(d) - 40, 0, 1],
   '52': ['eta', 'Etanol no tanque', '%', d => A(d) / 2.55, 0, 1],
   '33': ['baro', 'Pressão do ar', 'kPa', d => A(d), 0, 1],
@@ -39,10 +44,11 @@ const DID = {
   '2029': ['palvo', 'Turbo pedido (abs.)', 'kPa', d => W(d) / 10, 0, 2],
   '2004': ['ponto1', 'Avanço cil. 1', '°', d => S(d) / 100, 1, 2],
 };
-const RAPIDO = ['0C', '0B', '0D', '0E', '11', '04'], MEDIO = ['34', '24', '44', '23', '59', '42', '06'];
-const LENTO = ['05', '0F', '5C', '07', '52', '33', '0A'];
+const RAPIDO = ['0C', '0B', '0D', '0E', '11', '04'], MEDIO = ['34', '24', '44', '23', '59', '42', '06', '49'];
+const LENTO = ['05', '0F', '46', '07', '52', '33'], LENTO2 = ['3C', '43', '5C', '0A'];
+const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do módulo do motor
 // Trava: só comandos de leitura e de configuração do próprio leitor saem daqui.
-const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}|22(20(0[ABCD4]|2A|29)){1,3}|03)$/;
+const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}|22F1(87|89|9E|97)|22(20(0[ABCD4]|2A|29)){1,3}|03)$/;
 
 let dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], certo = false, info = null, som;
 const val = {}; let am = [];
@@ -131,8 +137,9 @@ async function liga() {
   if (sup.has('34')) sup.delete('24'); if (sup.has('23')) sup.delete('59');
   dids = []; const cru = {};
   for (const c in DID) { try { const r = await cmd('22' + c), b = bytes(r); cru[c] = r.replace(/\s+/g, ' ').slice(0, 40); if (b && b[0] === 0x62 && hx(b[1]) + hx(b[2]) === c && b.length === 5) { dids.push(c); val[DID[c][0]] = DID[c][3](b.slice(3)); } } catch (e) { cru[c] = e.message; } }
+  for (const c of IDENT) { try { cru[c] = (await cmd('22' + c)).replace(/\s+/g, ' ').slice(0, 160); } catch (e) { cru[c] = e.message; } }
   const pt = dados(await cmd('010E'), '0E'); certo = dids.includes('2004') && !!pt && Math.abs(PID['0E'][3](pt) - val.ponto1) < 8;
-  info = { sup: [...sup].join(' '), vw: cru, certo }; junta = true; erroJunta = 0; am = [];
+  info = { versao: VERSAO, sup: [...sup].join(' '), vw: cru, certo }; junta = true; erroJunta = 0; am = [];
   monta(); tries = 0; on = true; st('Ao vivo', 'ok'); $('fa').disabled = false;
   try { await navigator.wakeLock?.request('screen'); } catch { /* opcional */ }
   laco();
@@ -143,7 +150,7 @@ function monta() {
   const p = (o, l) => l.filter(c => o === DID ? dids.includes(c) : sup.has(c)).forEach(c => ped.push(o[c]));
   if (sup.has('0B') && sup.has('33')) ped.push(['turbo', 'Pressão do turbo', 'bar']);
   p(PID, ['34', '24', '44', '23', '59', '0A', '0E']); p(DID, ['200A', '200B', '200C', '200D', '202A', '2029']);
-  ped.push(['bat', 'Tensão no leitor', 'V']); p(PID, ['42', '05', '0F', '5C', '0D', '0B', '11', '04', '06', '07', '52']);
+  ped.push(['bat', 'Tensão no leitor', 'V']); p(PID, ['42', '05', '0F', '46', '3C', '5C', '0D', '49', '11', '0B', '04', '43', '06', '07', '52']);
   $('g').replaceChildren(...ped.map(([k, n, u]) => { const d = document.createElement('div'), s = document.createElement('small'), b = document.createElement('b'), e = document.createElement('em'); s.textContent = n + (!certo && /^(ret|pturbo|palvo)/.test(k) ? ' (a confirmar)' : ''); b.textContent = '–'; b.id = 'v_' + k; e.textContent = u; d.append(s, b, e); return d; }));
 }
 const mostra = (k, v, c = 0) => { val[k] = v; const e = $('v_' + k); if (e) e.textContent = v.toFixed(c).replace('.', ',').replace(/^-(0(,0+)?)$/, '$1'); };
@@ -185,7 +192,7 @@ function vigia() {
   if (v.length) { val.aviso = 1; $('av').textContent = v.join(' · ') + '. Alivie o pé.'; $('av').hidden = false; if (Date.now() > mudo) { mudo = Date.now() + 4000; bipe(); } } else { delete val.aviso; $('av').hidden = Date.now() > mudo + 4000; }
 }
 function bipe() { try { for (let i = 0; i < 3; i++) { const o = som.createOscillator(), g = som.createGain(); o.frequency.value = 1100; g.gain.value = .5; o.connect(g).connect(som.destination); o.start(som.currentTime + i * .25); o.stop(som.currentTime + i * .25 + .15); } } catch { /* sem som */ } }
-const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'ret1', 'ret2', 'ret3', 'ret4', 'pturbo', 'palvo'];
+const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'pedal', 'cat', 'ret1', 'ret2', 'ret3', 'ret4', 'pturbo', 'palvo'];
 const red = v => v === undefined ? null : Math.round(v * 100) / 100;
 async function falhas() {
   const r = await cmd('03', 6000);
@@ -207,7 +214,7 @@ async function laco() {
       await le(RAPIDO);
       await le(MEDIO);
       await leVW(['200A', '200B', '200C']); await leVW(['200D', '202A', '2029']);
-      if (i % 12 === 0) await le(LENTO.slice(0, 6)); else if (i % 12 === 6) { await le(['0A']); const m = (await cmd('ATRV')).match(/\d+\.\d+/); if (m) mostra('bat', +m[0], 1); }
+      if (i % 12 === 0) await le(LENTO); else if (i % 12 === 6) { await le(LENTO2); const m = (await cmd('ATRV')).match(/\d+\.\d+/); if (m) mostra('bat', +m[0], 1); }
       i++; err = 0;
       if (!on) return;
       vigia();
@@ -269,7 +276,7 @@ setInterval(async () => {
   if (codigos) d.falhas = codigos;
   // As amostras só saem da fila quando o servidor confirma: sem sinal, esperam (até ~1 min).
   const lote = am.slice(0, 150), ini = info;
-  if (lote.length) d.am = { c: COL, t0: lote[0][0], l: lote.map(([t, ...v]) => [t - lote[0][0], ...v]) };
+  if (lote.length) { const us = COL.map((_, i) => i).filter(i => lote.some(x => x[i + 1] !== null)); d.am = { c: us.map(i => COL[i]), t0: lote[0][0], l: lote.map(x => [x[0] - lote[0][0], ...us.map(i => x[i + 1])]) }; }
   if (ini) d.info = ini;
   const ab = new AbortController(), t = setTimeout(() => ab.abort(), 5000);
   try {
@@ -284,3 +291,4 @@ addEventListener('hashchange', leCfg); leCfg();
 $('fa').onclick = () => { faults = true; $('fa').disabled = true; $('dtc').textContent = 'Lendo falhas…'; };
 $('cp').onclick = async () => { const t = lines.join('\n'); $('log').textContent = t; try { await navigator.clipboard.writeText(t); $('cp').textContent = 'Copiado'; } catch { document.querySelector('details').open = true; $('cp').textContent = 'Copie o texto abaixo'; } setTimeout(() => $('cp').textContent = 'Copiar diagnóstico', 2500); };
 if (!navigator.bluetooth) st('Este navegador não tem Bluetooth. Abra esta página no Bluefy.', 'er');
+$('ver').textContent = 'Versão ' + VERSAO;
