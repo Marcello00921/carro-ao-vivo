@@ -30,12 +30,13 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 details{color:var(--dim);font-size:14px}summary{min-height:44px;display:flex;align-items:center}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;font-size:13px;background:var(--card);padding:12px;border-radius:12px}
 .note{color:var(--dim);font-size:14px}
-#av{background:var(--red);color:#1a0401;font-weight:700;font-size:20px;border-radius:16px;padding:16px;margin:14px 0 0}[hidden]{display:none!important}#envio p{margin:0;align-self:center;flex:1 1 140px}
+#av{background:var(--red);color:#1a0401;font-weight:700;font-size:20px;border-radius:16px;padding:16px;margin:14px 0 0}#px{background:var(--card);font-weight:600;font-size:20px;border-radius:16px;padding:16px;margin:14px 0 0;border-left:6px solid var(--dim)}#px.boa{border-color:var(--ok)}#px.ruim{border-color:var(--red)}[hidden]{display:none!important}#envio p{margin:0;align-self:center;flex:1 1 140px}
 </style>
 </head>
 <body><main>
 <header><div><h1>Carro ao vivo</h1><p id="st" role="status">Ligue a ignição e toque em Conectar</p></div><button id="go">Conectar</button></header>
 <p id="av" role="alert" hidden></p>
+<p id="px" role="status" hidden></p>
 <section class="hero"><b id="rpm">–</b><span>rpm</span><div class="bar"><i id="rb"></i></div></section>
 <section id="g"></section>
 <div class="row"><button id="fa" disabled>Ler falhas</button><button id="cp">Copiar diagnóstico</button></div>

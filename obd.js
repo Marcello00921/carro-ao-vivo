@@ -1,5 +1,5 @@
 'use strict';
-const VERSAO = 6;
+const VERSAO = 8;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -52,7 +52,7 @@ const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do mód
 const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22F1(87|89|9E|97)|22(20(0[ABCD4]|2A|29)){1,3}|06A[0-5]|03|07|0A)$/;
 const SIGNIF = { P0300: 'falha de ignição em vários cilindros', P0301: 'falha de ignição no cilindro 1', P0302: 'falha de ignição no cilindro 2', P0303: 'falha de ignição no cilindro 3', P0304: 'falha de ignição no cilindro 4', P0087: 'pressão de combustível baixa', P0088: 'pressão de combustível alta', P0171: 'mistura pobre', P0172: 'mistura rica', P0234: 'pressão do turbo acima do pedido', P0299: 'pressão do turbo abaixo do pedido', P0420: 'catalisador com baixa eficiência' };
 
-let dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], certo = false, info = null, som, cils = [], mfAnt = {}, mfEm = 0, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
+let dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], certo = false, info = null, som, cils = [], mfAnt = {}, mfs = [], mfEm = 0, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
 const val = {}; let am = [];
 
 const log = s => { lines.push(new Date().toLocaleTimeString('pt-BR') + ' ' + s); if (lines.length > 400) lines.splice(0, 100); if (!on || lines.length % 20 === 0) $('log').textContent = lines.slice(-120).join('\n'); };
@@ -102,7 +102,11 @@ function ignicao(r, n) {
 }
 async function leIgnicao(n) {
   const v = ignicao(await cmd('06A' + (n + 1), 5000), n); if (v === null) return;
-  if (v > mfAnt[n]) mfEm = Date.now();
+  // Uma falha solta em carga leve é comum. Apita com carga, ou com 4 ou mais em 30 s.
+  if (v > mfAnt[n]) {
+    const ag = Date.now(); mfs = mfs.filter(x => ag - x[0] < 30000); mfs.push([ag, v - mfAnt[n]]);
+    if (val.map > 100 || mfs.reduce((a, x) => a + x[1], 0) >= 4) mfEm = ag;
+  }
   mfAnt[n] = v; mostra('mf' + n, v);
 }
 const hx = n => n.toString(16).toUpperCase().padStart(2, '0');
@@ -226,6 +230,34 @@ function vigia() {
   $('v_agua')?.parentNode.classList.toggle('hot', val.agua >= 110);
   if (v.length) { val.aviso = 1; $('av').textContent = v.join(' · ') + '. Alivie o pé.'; $('av').hidden = false; if (Date.now() > mudo) { mudo = Date.now() + 4000; bipe(); } } else { delete val.aviso; $('av').hidden = Date.now() > mudo + 4000; }
 }
+// Teste de puxada: a página mede sozinha, compara com a puxada de 27/12 e fala o resultado.
+// Referência de 27/12 (~96% de etanol): injeção caiu a 165 bar e a correção travou em +25%.
+let px = null, puxada = null, voz = true;
+const meio = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
+function medePuxada(ag, x) {
+  const forte = x.borb > 60 && x.map > 140;
+  if (forte) { px ??= { ini: ag, am: [] }; px.fim = ag; px.am.push([ag, x.rpm, x.map, x.ponto, x.trilho, x.stft, x.lamr, x.lamb]); return null; }
+  // Uma troca de marcha derruba a pressão por um instante: só fecha depois de 1,2 s sem carga.
+  if (!px || ag - px.fim < 1200) return null;
+  const l = px.am, dur = (px.fim - px.ini) / 1000; px = null;
+  if (dur < 1.5 || l.length < 6) return null;
+  const col = (i, f = l) => f.map(a => a[i]).filter(Number.isFinite), alta = l.filter(a => a[1] >= 4000);
+  const c = col(5), t = col(4), o = { em: ag, dur, giro: Math.max(...col(1)), turbo: Math.max(...col(2)), trilho: t.length ? Math.min(...t) : null, corr: c.length ? Math.max(...c) : null, ponto: meio(col(3, alta)) };
+  o.vale = o.giro >= 4500 && alta.length >= 5 && t.length > 0 && c.length > 0;
+  o.res = !o.vale ? (o.giro >= 4500 && alta.length >= 5 ? 'sem' : 'curta') : o.trilho >= 200 && o.corr < 15 ? 'boa' : o.trilho < 180 || o.corr >= 24 ? 'ruim' : 'media';
+  return o;
+}
+function frase(o) {
+  if (o.res === 'curta') return 'Puxada curta. Precisa passar de 4500 giros para comparar.';
+  if (o.res === 'sem') return 'Não recebi a pressão da injeção nessa puxada.';
+  const n = `Injeção mínima ${Math.round(o.trilho)} bar. Correção máxima ${Math.round(o.corr)} por cento.` + (o.ponto === null ? '' : ` Ponto ${Math.round(o.ponto)} graus.`);
+  return { boa: 'Puxada boa. O combustível segurou. ', media: 'Melhor que dia 27, mas ainda no limite. ', ruim: 'Faltou combustível, como no dia 27. Não repita. ' }[o.res] + n;
+}
+function fala(t) { try { if (!voz || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(t); u.lang = 'pt-BR'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* sem voz: fica na tela */ } }
+function fechaPuxada(o) {
+  if (!o) return; const t = frase(o); o.txt = t; puxada = o;
+  $('px').textContent = t; $('px').className = o.res; $('px').hidden = false; if (o.res !== 'curta' || o.giro >= 3800) fala(t);
+}
 function bipe() { try { for (let i = 0; i < 3; i++) { const o = som.createOscillator(), g = som.createGain(); o.frequency.value = 1100; g.gain.value = .5; o.connect(g).connect(som.destination); o.start(som.currentTime + i * .25); o.stop(som.currentTime + i * .25 + .15); } } catch { /* sem som */ } }
 const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'pedal', 'cat', 'ret1', 'ret2', 'ret3', 'ret4', 'pturbo', 'palvo'];
 const red = v => v === undefined ? null : Math.round(v * 100) / 100;
@@ -262,7 +294,7 @@ async function laco() {
       if (i && i % 300 === 0) faults = true;
       i++; err = 0;
       if (!on) return;
-      vigia();
+      vigia(); fechaPuxada(medePuxada(Date.now(), val));
       if (cfg && manda) { am.push([Date.now(), ...COL.map(k => red(val[k]))]); if (am.length > 400) am.splice(0, 100); }
     } catch (e) {
       if (!on) return;
@@ -272,7 +304,7 @@ async function laco() {
   }
 }
 
-function limpa() { on = false; $('fa').disabled = true; if (wait) { clearTimeout(wait.t); wait.no(Error('Conexão caiu')); wait = null; } $('rpm').textContent = '–'; $('rb').style.transform = 'scaleX(0)'; document.querySelectorAll('#g b').forEach(b => b.textContent = '–'); for (const k in val) delete val[k]; codigos = null; mfEm = novoEm = 0; $('av').hidden = true; }
+function limpa() { on = false; $('fa').disabled = true; if (wait) { clearTimeout(wait.t); wait.no(Error('Conexão caiu')); wait = null; } $('rpm').textContent = '–'; $('rb').style.transform = 'scaleX(0)'; document.querySelectorAll('#g b').forEach(b => b.textContent = '–'); for (const k in val) delete val[k]; codigos = null; px = null; mfEm = novoEm = 0; $('av').hidden = true; }
 let ocupado = false;
 async function tenta() {
   if (ocupado) return; ocupado = true;
@@ -291,6 +323,7 @@ $('go').onclick = async () => {
   if ($('go').textContent === 'Parar') { closing = true; limpa(); try { dev.gatt.disconnect(); } catch { /* já caiu */ } $('go').textContent = 'Conectar'; return st('Parado'); }
   if (!navigator.bluetooth) return st('Este navegador não tem Bluetooth. Abra esta página no Bluefy.', 'er');
   try { som ??= new (window.AudioContext || window.webkitAudioContext)(); som.resume(); } catch { /* sem som */ }
+  fala('Voz ligada.');
   try {
     const d = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERV });
     if (d !== dev) d.addEventListener('gattserverdisconnected', caiu);
@@ -319,6 +352,7 @@ setInterval(async () => {
   enviando = true;
   const d = {}; for (const k in val) d[k] = red(val[k]);
   if (codigos) d.falhas = codigos;
+  if (puxada) d.puxada = puxada;
   // As amostras só saem da fila quando o servidor confirma: sem sinal, esperam (até ~1 min).
   const lote = am.slice(0, 150), ini = info;
   if (lote.length) { const us = COL.map((_, i) => i).filter(i => lote.some(x => x[i + 1] !== null)); d.am = { c: us.map(i => COL[i]), t0: lote[0][0], l: lote.map(x => [x[0] - lote[0][0], ...us.map(i => x[i + 1])]) }; }
@@ -327,7 +361,7 @@ setInterval(async () => {
   try {
     const r = await fetch(cfg.u + '/rest/v1/rpc/carro_envia', { method: 'POST', signal: ab.signal, headers: { apikey: cfg.k, 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: cfg.c, dados: d }) });
     if (!r.ok) throw Error('servidor ' + r.status);
-    am = am.filter(x => !lote.includes(x)); if (info === ini) info = null;
+    am = am.filter(x => !lote.includes(x)); if (puxada === d.puxada) puxada = null; if (info === ini) info = null;
     okEm = Date.now(); if (manda) pinta('Enviando ao vivo');
   } catch (e) { if (manda) pinta(Date.now() - okEm > 8000 ? 'Sem envio: ' + (e.name === 'AbortError' ? 'internet lenta' : e.message) : undefined); }
   clearTimeout(t); enviando = false;
