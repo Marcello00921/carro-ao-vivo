@@ -1,5 +1,5 @@
 'use strict';
-const VERSAO = 10;
+const VERSAO = 11;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -72,7 +72,7 @@ const RAPIDO = ['0C', '0B', '0D', '0E', '11', '04'], MEDIO = ['34', '24', '44', 
 const LENTO = ['05', '0F', '46', '07', '52', '33'], LENTO2 = ['01', '3C', '43', '5C', '0A'];
 const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do módulo do motor
 // Trava: só comandos de leitura e de configuração do próprio leitor saem daqui.
-const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A)$/;
+const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A|1902(0D|FF)|ATSH7[0-4E][0-9A-F]|ATSH767|ATCRA7[0-9A-F]{2}|ATFCSH7[0-9A-F]{2}|ATFCSD300000|ATFCSM[01]|ATAR)$/;
 const SIGNIF = { P0300: 'falha de ignição em vários cilindros', P0301: 'falha de ignição no cilindro 1', P0302: 'falha de ignição no cilindro 2', P0303: 'falha de ignição no cilindro 3', P0304: 'falha de ignição no cilindro 4', P0087: 'pressão de combustível baixa', P0088: 'pressão de combustível alta', P0171: 'mistura pobre', P0172: 'mistura rica', P0234: 'pressão do turbo acima do pedido', P0299: 'pressão do turbo abaixo do pedido', P0444: 'circuito da válvula de purga aberto', P0420: 'catalisador com baixa eficiência' };
 
 let juntaVW = true, erroVW = 0, mapa = null, querMapa = false, dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], info = null, som, cils = [], mfAnt = {}, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
@@ -381,7 +381,7 @@ function fechaViagem() {
   $('px').className = ''; $('px').textContent = tx; $('px').hidden = false;
 }
 let baroUlt = null; const temKn = () => dids.some(c => /^13F/.test(c));
-const falado = t => t.replace(/%/g, ' por cento').replace(/°/g, ' graus').replace(/\bP(\d)(\d)(\d)(\d)\b/g, 'P $1 $2 $3 $4');
+const falado = t => t.replace(/%/g, ' por cento').replace(/°/g, ' graus').replace(/\b([PCBU])([0-9A-F])([0-9A-F])([0-9A-F])([0-9A-F])\b/g, '$1 $2 $3 $4 $5').replace(/[()]/g, ',');
 function resumo(o) {
   const cod = o.find(x => x.s === 'Códigos'), r = o.filter(x => x.n > 0 && x !== cod).sort((a, b) => b.n - a.n), bom = o.filter(x => x.n === 0 && /Bomba|Mistura|Ignição/.test(x.s));
   return falado(r.length ? `${r.length > 1 ? r.length + ' pontos' : 'Um ponto'}. ` + r.slice(0, 3).map(x => x.s + ': ' + x.t).join('. ') + '.' : 'Nada fora do normal agora. ' + bom.slice(0, 4).map(x => x.t).join('. ') + '.' + (cod ? ' Código gravado: ' + cod.t + '.' : ''));
@@ -404,6 +404,9 @@ function telas() {
   if (!$('px')) { const e = novo('p', 'px'); e.hidden = true; h.before(e); }
   const b = novo('button', 'como'); b.textContent = 'Como está?'; h.before(b); h.after(novo('div', 'prep'));
   b.onclick = () => fala(!on ? 'Ainda não estou conectado ao carro.' : hist.length < 5 ? 'Espere alguns segundos, ainda estou lendo.' : resumo(res));
+  const p = novo('p', 'mods'); p.hidden = true; p.style.whiteSpace = 'pre-line'; $('dtc').after(p);
+  const q = novo('button', 'modu'); q.textContent = 'Ler todos os módulos'; $('fa').before(q);
+  q.onclick = () => { if (!on) return st('Conecte primeiro', 'er'); if (val.kmh > 0) return fala('Só com o carro parado.'); querMod = true; };
   const m = novo('button', 'mapear'); m.textContent = 'Mapear módulo'; $('cp').after(m);
   m.onclick = () => { if (!on) return st('Conecte primeiro', 'er'); if (val.kmh > 0 || !(val.rpm > 400)) return fala('Só com o carro parado e o motor ligado.'); querMapa = true; };
 }
@@ -417,6 +420,38 @@ function codigosDe(r, resp) {
   const n = parseInt(h.slice(2, 4), 16), c = [];
   for (let i = 0; i < n; i++) { const x = h.slice(4 + i * 4, 8 + i * 4); if (x.length < 4) break; const a = parseInt(x[0], 16); c.push('PCBU'[a >> 2] + (a & 3) + x.slice(1)); }
   return c;
+}
+// Códigos de todos os módulos, com o carro parado. Serviço 19: só lê, não apaga nada.
+const MODULOS = [['7E0', '7E8', 'Motor'], ['7E1', '7E9', 'Câmbio'], ['712', '77C', 'Direção elétrica'], ['70C', '776', 'Coluna de direção'], ['713', '77D', 'Freios e estabilidade'], ['715', '77F', 'Airbag'], ['70E', '778', 'Elétrica da carroceria'], ['710', '77A', 'Central de comunicação'], ['714', '77E', 'Painel'], ['746', '7B0', 'Ar-condicionado'], ['74F', '7B9', 'Câmera dianteira'], ['767', '7D1', 'Conectividade'], ['70B', '775', 'Chave e acesso']];
+const TIPO = { '00': '', '02': 'falha geral de sinal', '04': 'falha interna do módulo', '11': 'curto com o terra', '12': 'curto com o positivo', '13': 'circuito aberto', '14': 'curto com o terra ou circuito aberto', '15': 'curto com o positivo ou circuito aberto', '16': 'tensão baixa', '17': 'tensão alta', '1C': 'tensão fora da faixa', '29': 'sinal inválido', '2F': 'sinal falhando', '31': 'sem sinal', '49': 'falha eletrônica interna', '4B': 'superaquecimento', '54': 'falta de calibração', '55': 'não configurado', '62': 'sinais não batem', '64': 'sinal implausível', '81': 'dado inválido recebido', '82': 'mensagem travada', '83': 'mensagem com erro', '87': 'mensagem não chegou', '88': 'rede desligada', '92': 'funcionamento incorreto', '94': 'funcionou sem comando', '96': 'falha interna da peça', '98': 'superaquecimento' };
+const NOMES = { U0100: 'sem comunicação com o motor', U0101: 'sem comunicação com o câmbio', U0121: 'sem comunicação com os freios', U0126: 'sem comunicação com o sensor de ângulo do volante', U0131: 'sem comunicação com a direção elétrica', U0140: 'sem comunicação com a elétrica da carroceria', U0151: 'sem comunicação com o airbag', U0155: 'sem comunicação com o painel', U0212: 'sem comunicação com a coluna de direção', U0420: 'dado inválido da direção elétrica', U0428: 'dado inválido do ângulo do volante' };
+function leDtc(r) {
+  const ls = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').toUpperCase()).filter(Boolean); let h = '';
+  if (ls.some(l => /^[0-9A-F]:/.test(l))) { h = ls.filter(l => /^[0-9A-F]:/.test(l)).map(l => l.slice(2)).join(''); const n = ls.find(l => /^[0-9A-F]{3}$/.test(l)); if (n) { if (h.length < parseInt(n, 16) * 2) return null; h = h.slice(0, parseInt(n, 16) * 2); } }
+  else h = ls.find(l => l.startsWith('5902')) ?? '';
+  if (!h.startsWith('5902')) return null;
+  const o = []; for (let i = 6; i + 8 <= h.length; i += 8) { const c = h.slice(i, i + 6), e = parseInt(h.slice(i + 6, i + 8), 16), a = parseInt(c.slice(0, 2), 16); if (!parseInt(c, 16)) continue; o.push({ c: 'PCBU'[a >> 6] + (a >> 4 & 3) + c[1] + c.slice(2, 4), t: c.slice(4), cru: c, agora: !!(e & 1), conf: !!(e & 8) }); }
+  return o;
+}
+let modulos = null, querMod = false;
+const dizDtc = x => x.c + ' ' + x.t + ((NOMES[x.c] ?? SIGNIF[x.c]) ? ', ' + (NOMES[x.c] ?? SIGNIF[x.c]) : '') + (TIPO[x.t] ? ', ' + TIPO[x.t] : '') + (x.agora ? ' (ativo agora)' : ' (gravado)');
+async function leModulos() {
+  await le(['0D']); if (val.kmh > 0) return fala('Só com o carro parado.');
+  const o = []; $('mods').hidden = false; $('mods').textContent = 'Lendo os módulos…';
+  try {
+    for (const [tx, rx, nome] of MODULOS) {
+      if (!on) return; st('Lendo módulo: ' + nome, 'ok');
+      try {
+        for (const c of ['ATSH' + tx, 'ATCRA' + rx, 'ATFCSH' + tx, 'ATFCSD300000', 'ATFCSM1']) await cmd(c);
+        const r = await cmd('19020D', 7000), l = leDtc(r); o.push({ nome, l, cru: l === null ? r.replace(/\s+/g, ' ').slice(0, 60) : undefined });
+      } catch (e) { o.push({ nome, l: null, cru: e.message }); await pausa(200); }
+    }
+  } finally { if (on) { for (const c of ['ATFCSM0', 'ATAR', 'ATSH7E0']) await cmd(c).catch(() => {}); st('Ao vivo', 'ok'); } }
+  modulos = { em: Date.now(), o };
+  const ok = o.filter(x => x.l), com = ok.filter(x => x.l.length), n = com.reduce((a, x) => a + x.l.length, 0), mudo = o.filter(x => !x.l).map(x => x.nome);
+  $('mods').textContent = (com.length ? com.map(x => x.nome + ': ' + x.l.map(dizDtc).join('; ')).join('\n') : 'Nenhum código nos módulos que responderam.') + (mudo.length ? '\nSem resposta: ' + mudo.join(', ') + '.' : '');
+  const pr = [...com].sort((a, b) => b.l.some(x => x.agora) - a.l.some(x => x.agora)).slice(0, 3).map(x => x.nome + ': ' + x.l.slice(0, 2).map(y => dizDtc(y)).join('. ')).join('. ');
+  fala(falado(`${ok.length} módulos responderam. ` + (n ? `${n} ${n > 1 ? 'códigos' : 'código'}. ${pr}.` : 'Nenhum código.')));
 }
 async function falhas() {
   const q = {};
@@ -437,6 +472,7 @@ async function laco() {
       if (i % 4 === 0 || i % 4 === 2) await leVW(G_COMB); else if (i % 4 === 1) { await leVW(G_DET); await leVW(G_DET2); } else await leVW(G_TURBO);
       if (i % 12 === 9) await leVW(G_TEMP); if (i % 6 === 2) await leVW(G_CAM);
       if (i % 24 === 5) for (const g of G_PRE) await leVW(g); if (i % 24 === 17) for (const g of G_FC) await leVW(g);
+      if (querMod) { querMod = false; await leModulos(); }
       if (querMapa) { querMapa = false; await mapeia(); }
       if (cils.length && i % 3 === 1) await leIgnicao(cils[(i - 1) / 3 % cils.length]);
       if (i % 12 === 0) await le(LENTO); else if (i % 12 === 6) { await le(LENTO2); const m = (await cmd('ATRV')).match(/\d+\.\d+/); if (m) mostra('bat', +m[0], 1); }
@@ -505,7 +541,7 @@ setInterval(async () => {
   if (codigos) d.falhas = codigos; if (vg) d.viagem = vg;
   if (puxada) d.puxada = puxada;
   d.dids = dids.join(' '); if (res.length) d.parecer = res;
-  const mp = mapa; if (mp) d.mapa = mp;
+  const mp = mapa; if (mp) d.mapa = mp; const md = modulos; if (md) d.modulos = md;
   // As amostras só saem da fila quando o servidor confirma: sem sinal, esperam (até ~1 min).
   const lote = mapa ? [] : am.slice(0, 150), ini = info;
   if (lote.length) { const us = COL.map((_, i) => i).filter(i => lote.some(x => x[i + 1] !== null)); d.am = { c: us.map(i => COL[i]), t0: lote[0][0], l: lote.map(x => [x[0] - lote[0][0], ...us.map(i => x[i + 1])]) }; }
@@ -514,7 +550,7 @@ setInterval(async () => {
   try {
     const r = await fetch(cfg.u + '/rest/v1/rpc/carro_envia', { method: 'POST', signal: ab.signal, headers: { apikey: cfg.k, 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: cfg.c, dados: d }) });
     if (!r.ok) throw Error('servidor ' + r.status);
-    am = am.filter(x => !lote.includes(x)); if (puxada === d.puxada) puxada = null; if (mp && mapa === mp) { mapa = null; guarda('mapa', ''); } if (info === ini) info = null;
+    am = am.filter(x => !lote.includes(x)); if (puxada === d.puxada) puxada = null; if (md && modulos === md) modulos = null; if (mp && mapa === mp) { mapa = null; guarda('mapa', ''); } if (info === ini) info = null;
     okEm = Date.now(); if (manda) pinta('Enviando ao vivo');
   } catch (e) { if (manda) pinta(Date.now() - okEm > 8000 ? 'Sem envio: ' + (e.name === 'AbortError' ? 'internet lenta' : e.message) : undefined); }
   clearTimeout(t); enviando = false;
