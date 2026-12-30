@@ -1,5 +1,5 @@
 'use strict';
-const VERSAO = 9;
+const VERSAO = 10;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -27,7 +27,7 @@ const PID = {
   '0F': ['ar', 'Ar na admissão', '°C', d => A(d) - 40, 0, 1],
   '01': ['nf', 'Códigos no motor', '', d => A(d) & 127, 0, 4],
   '46': ['fora', 'Ar de fora', '°C', d => A(d) - 40, 0, 1],
-  '3C': ['cat', 'Catalisador', '°C', d => W(d) / 10 - 40, 0, 2],
+  '3C': ['cat', 'Escape (cálculo do módulo)', '°C', d => W(d) / 10 - 40, 0, 2],
   '49': ['pedal', 'Acelerador', '%', d => A(d) / 2.55, 0, 1],
   '43': ['cabs', 'Carga absoluta', '%', d => W(d) / 2.55, 0, 2],
   '5C': ['oleo', 'Óleo do motor', '°C', d => A(d) - 40, 0, 1],
@@ -52,7 +52,7 @@ const DID = {
   '13F4': ['kn4', 'Detonação cil. 4', '°', d => A(d) * .375 - 48, 1, 1, -20, 5],
   '11DD': ['mapp', 'Coletor: pressão pedida', 'kPa', d => W(d) / 128, 0, 2, 10, 400],
   '1219': ['wg', 'Comando do turbo', '%', d => W(d) * .0234384, 0, 2, 0, 100],
-  '1282': ['egt', 'Escape antes do catalisador', '°C', d => W(d) / 50 - 193.93, 0, 2, -40, 1110],
+  '1282': ['egt', 'Escape na saída do motor', '°C', d => W(d) / 50 - 193.93, 0, 2, -40, 1110],
   '128A': ['tcomb', 'Combustível', '°C', d => A(d) * .75 - 48, 0, 1, -40, 140],
   '1722': ['pi1', 'Pré-ignição cil. 1', 'x', d => W(d), 0, 2, 0, 60000],
   '1725': ['pi2', 'Pré-ignição cil. 2', 'x', d => W(d), 0, 2, 0, 60000],
@@ -125,7 +125,7 @@ function ignicao(r, n) {
 }
 async function leIgnicao(n) {
   const v = ignicao(await cmd('06A' + (n + 1), 5000), n); if (v === null) return;
-  if (v > mfAnt[n]) { const ag = Date.now(); faltas.push([ag, n, v - mfAnt[n], Math.max(val.map ?? 0, ...hist.filter(x => ag - x.ag < 3000).map(x => x.map ?? 0))]); }
+  if (v > mfAnt[n]) { const ag = Date.now(); faltas.push([ag, n, v - mfAnt[n], Math.max(val.map ?? 0, ...hist.filter(x => ag - x.ag < 3000).map(x => x.map ?? 0)), meio(hist.filter(x => ag - x.ag < 3000 && Number.isFinite(x.map)).map(x => x.map)) ?? val.map ?? 0]); somaViagem(n, v - mfAnt[n]); }
   mfAnt[n] = v; mostra('mf' + n, v);
 }
 const hx = n => n.toString(16).toUpperCase().padStart(2, '0');
@@ -323,6 +323,7 @@ function analisa(h, ft, v, cod, tem) {
   const cl = meio(L.filter(x => Number.isFinite(x.st)).map(x => x.st + (x.lt ?? 0))), cc = num(C, 'st'), cMax = cc.length ? Math.max(...cc) : null;
   const magra = (cl !== null && cl > 12) || (cMax !== null && cMax >= 20);
   if (cMax !== null && cMax >= 20) poe('Mistura', 2, `Correção chegou a ${Math.round(cMax)}% na carga: falta combustível`);
+  else if (v.agua < 70) poe('Mistura', 0, 'Motor frio, ainda não dá para julgar');
   else if (L.length > 20 && cl !== null) poe('Mistura', Math.abs(cl) > 20 ? 2 : Math.abs(cl) > 12 ? 1 : 0, Math.abs(cl) > 12 ? `Módulo ${cl > 0 ? 'somando' : 'tirando'} ${Math.round(Math.abs(cl))}% de combustível em carga leve. Pode ser a adaptação à mistura nova` : `Correção de ${Math.round(cl)}% em carga leve`);
   // Detonação
   const kn = min(num(C, 'kn'));
@@ -331,12 +332,18 @@ function analisa(h, ft, v, cod, tem) {
   // Ignição: falhas por explosão, por cilindro e pela carga em que aconteceram.
   if (tem.mf) {
     let voltas = 0; for (let i = 1; i < h.length; i++) { const dt = h[i].ag - h[i - 1].ag; if (dt < 3000 && h[i].rpm > 0) voltas += h[i].rpm / 60000 * dt; }
-    const tot = ft.reduce((a, x) => a + x[2], 0), carga = ft.filter(x => x[3] > 120).reduce((a, x) => a + x[2], 0), pct = voltas > 300 ? tot / (voltas * 2) * 100 : null;
-    const por = [1, 2, 3, 4].map(n => ft.filter(x => x[1] === n).reduce((a, x) => a + x[2], 0)), pior = por.indexOf(Math.max(...por)) + 1, so = tot >= 4 && por[pior - 1] / tot >= .7;
-    const onde = so ? `quase tudo no cilindro ${pior}: comece por vela e bobina dele` : magra ? 'espalhado, com o módulo somando combustível: olhe a mistura primeiro' : falta || bFraca ? 'espalhado, junto com queda de pressão: olhe o combustível primeiro' : 'espalhado nos cilindros: olhe velas, folga e mapa';
+    const soma = l => l.reduce((a, x) => a + x[2], 0), peso = x => x[3] > 120, alivio = x => !peso(x) && x[4] < 45;
+    // Referência deste carro em 27/12: 5 falhas em 9 min, espalhadas, com 24 a 35 kPa no coletor (pé aliviado).
+    const tot = soma(ft), carga = soma(ft.filter(peso)), solto = soma(ft.filter(alivio)), leve = tot - carga - solto;
+    const alvo = ft.filter(x => !alivio(x)), nAlvo = carga + leve, pct = voltas > 300 ? leve / (voltas * 2) * 100 : null, pSolto = voltas > 300 ? solto / (voltas * 2) * 100 : 0;
+    const base = nAlvo >= 4 ? alvo : ft, tb = soma(base), por = [1, 2, 3, 4].map(n => soma(base.filter(x => x[1] === n))), pior = por.indexOf(Math.max(...por)) + 1, so = tb >= 4 && por[pior - 1] / tb >= .7;
+    const onde = so ? `quase tudo no cilindro ${pior}. Vela e bobina são novas: confira a folga da vela e o conector da bobina, depois o bico` : magra ? 'espalhadas, com o módulo somando combustível: olhe a mistura primeiro' : falta || bFraca ? 'espalhadas, junto com queda de pressão: olhe o combustível primeiro' : 'espalhadas nos cilindros: olhe a folga das velas e o mapa';
+    const frio = v.agua < 70;
     if (carga >= 3) poe('Ignição', 2, `${carga} falhas com o motor em carga, ${onde}`);
-    else if (pct !== null && pct >= 1 && tot >= 8) poe('Ignição', pct >= 3 ? 2 : 1, `${tot} falhas em carga leve em 2 minutos, ${NB(pct)}% das explosões, ${onde}`);
-    else poe('Ignição', 0, tot ? `${tot} ${tot > 1 ? 'falhas isoladas' : 'falha isolada'} em 2 minutos, em carga leve` : 'Sem falha de ignição nos últimos 2 minutos');
+    else if (!frio && pct !== null && pct >= 1 && leve >= 8) poe('Ignição', pct >= 3 ? 2 : 1, `${leve} falhas em 2 minutos com o pé no acelerador, ${NB(pct)}% das explosões, ${onde}`);
+    else if (!frio && pSolto >= 3 && solto >= 15) poe('Ignição', 1, `${solto} falhas em 2 minutos com o pé aliviado, bem acima do seu normal, ${onde}`);
+    else if (!frio && so && tb >= 8) poe('Ignição', 1, `${tb} falhas em 2 minutos, ${onde}`);
+    else poe('Ignição', 0, !tot ? 'Sem falha de ignição nos últimos 2 minutos' : frio ? `${tot} ${tot > 1 ? 'falhas' : 'falha'} de ignição com o motor frio, ainda não conta` : `${tot} ${tot > 1 ? 'falhas' : 'falha'} de ignição em 2 minutos, ` + (solto >= tot * .6 ? 'com o pé aliviado' : 'sem carga') + ': dentro do esperado para o seu carro');
   }
   // Pré-ignição, equilíbrio entre cilindros e comando de válvulas
   if (tem.pi) { const nov = [1, 2, 3, 4].filter(n => v['pi' + n] > tem.pi[n - 1]), ant = [1, 2, 3, 4].reduce((a, n) => a + (v['pi' + n] ?? 0), 0);
@@ -352,10 +359,28 @@ function analisa(h, ft, v, cod, tem) {
   // Elétrica e temperaturas
   const e = meio(num(h.filter(x => x.rpm > 700).slice(-60), 'ecu'));
   if (e !== null) poe('Elétrica', e < 12.4 ? 1 : 0, e < 12.4 ? `Só ${NB(e)} volts no módulo: enfraquece bobina e bomba` : `${NB(e)} volts no módulo`);
-  if (v.agua !== undefined) { const q = v.agua >= 110 || v.cat >= 900 || v.egt >= 950 ? 2 : v.agua >= 105 || v.ar >= 65 ? 1 : 0; poe('Temperaturas', q, `Água ${Math.round(v.agua)}°` + (v.ar !== undefined ? `, ar ${Math.round(v.ar)}°` : '') + (v.oleo !== undefined ? `, óleo ${Math.round(v.oleo)}°` : '') + (v.cat !== undefined ? `, catalisador ${Math.round(v.cat)}°` : '')); }
+  if (v.agua !== undefined) { const q = v.agua >= 110 || v.egt >= 950 ? 2 : v.agua >= 105 || v.ar >= 65 ? 1 : 0; poe('Temperaturas', q, `Água ${Math.round(v.agua)}°` + (v.ar !== undefined ? `, ar ${Math.round(v.ar)}°` : '') + (v.oleo !== undefined ? `, óleo ${Math.round(v.oleo)}°` : '') + (v.egt !== undefined ? `, escape ${Math.round(v.egt)}°` : '')); }
   const cs = cod ? [...new Set([...(cod.conf ?? []), ...(cod.pend ?? [])])] : []; if (cs.length) poe('Códigos', 1, cs.map(c => c + (SIGNIF[c] ? ', ' + SIGNIF[c] : '')).join('; '));
   return o;
 }
+let vg = null;
+function somaViagem(n, d) { if (vg) vg.mf[n - 1] += d; }
+function viagem() {
+  const ag = Date.now(); vg ??= { ini: ag, mf: [0, 0, 0, 0], trilho: null, corr: null, kn: 0, giro: 0, map: 0, bx: null, agua: 0, falou: false };
+  const x = hist.at(-2), y = hist.at(-1); vg.fim = ag; vg.giro = Math.max(vg.giro, val.rpm ?? 0); vg.map = Math.max(vg.map, val.map ?? 0); vg.agua = Math.max(vg.agua, val.agua ?? 0);
+  // Só conta leitura com carga firme antes e depois, para não pegar número velho.
+  if (x?.cg >= 700 && y?.cg > 0) { const me = (a, b) => a === null ? b : Math.min(a, b); if (x.trilho > 0) vg.trilho = me(vg.trilho, x.trilho); if (Number.isFinite(x.st)) vg.corr = Math.max(vg.corr ?? -99, x.st); if (Number.isFinite(x.kn)) vg.kn = Math.min(vg.kn, x.kn); if (x.bx > 0 && x.bxp > 0) vg.bx = me(vg.bx, x.bx / x.bxp); }
+  // Um parecer sozinho logo depois de conectar.
+  if (!vg.falou && ag - vg.ini > 45000 && !px) { vg.falou = true; fala(resumo(res)); }
+}
+function fechaViagem() {
+  if (!vg || vg.fim - vg.ini < 60000) { vg = null; return; }
+  const m = Math.round((vg.fim - vg.ini) / 60000), t = vg.mf.reduce((a, b) => a + b, 0);
+  const tx = `Viagem de ${m} min, até ${Math.round(vg.giro)} giros` + (vg.map - (baroUlt ?? 94) > 10 ? ` e ${NB((vg.map - (baroUlt ?? 94)) / 100)} bar de turbo` : ', sem pressão de turbo') + `. Falhas de ignição: ${t}, cilindros 1 a 4: ${vg.mf.join(', ')}.` + (vg.trilho === null ? ' Sem carga firme.' : ` Na carga: injeção mínima ${Math.round(vg.trilho)} bar, correção máxima ${Math.round(vg.corr)}%, ` + (vg.kn <= -3 ? `detonação tirou ${NB(-vg.kn)}°` : temKn() ? 'sem detonação importante' : 'detonação sem leitura') + (vg.bx === null ? '' : `, bomba de baixa no pior ponto em ${Math.round(vg.bx * 100)}% do pedido`) + '.');
+  vg = null; try { const l = JSON.parse(guarda('viagens') || '[]'); l.push([Date.now(), tx]); guarda('viagens', JSON.stringify(l.slice(-20))); } catch { /* sem memória */ }
+  $('px').className = ''; $('px').textContent = tx; $('px').hidden = false;
+}
+let baroUlt = null; const temKn = () => dids.some(c => /^13F/.test(c));
 const falado = t => t.replace(/%/g, ' por cento').replace(/°/g, ' graus').replace(/\bP(\d)(\d)(\d)(\d)\b/g, 'P $1 $2 $3 $4');
 function resumo(o) {
   const cod = o.find(x => x.s === 'Códigos'), r = o.filter(x => x.n > 0 && x !== cod).sort((a, b) => b.n - a.n), bom = o.filter(x => x.n === 0 && /Bomba|Mistura|Ignição/.test(x.s));
@@ -364,7 +389,7 @@ function resumo(o) {
 function preparador() {
   piIni ??= Number.isFinite(val.pi1) ? [val.pi1, val.pi2, val.pi3, val.pi4] : null;
   anota(); const ag = Date.now(); if (ag - resEm < 2000) return; resEm = ag;
-  res = analisa(hist, faltas, val, codigos, { kn: dids.some(c => /^13F/.test(c)), mf: cils.length > 0, pi: piIni });
+  res = analisa(hist, faltas, val, codigos, { kn: temKn(), mf: cils.length > 0, pi: piIni });
   const p = $('prep'); p.replaceChildren(...[...res].sort((a, b) => b.n - a.n).map(x => { const d = document.createElement('div'), b = document.createElement('b'), t = document.createElement('span'); d.className = 'n' + x.n; b.textContent = x.s; t.textContent = x.t; d.append(b, t); return d; }));
   for (const x of res) {
     const k = x.s + x.n; visto[k] = visto[k] && ag - visto[k][1] < 6000 ? [visto[k][0] + 1, ag] : [1, ag];
@@ -420,7 +445,7 @@ async function laco() {
       if (i && i % 300 === 0) faults = true;
       i++; err = 0;
       if (!on) return;
-      vigia(); preparador(); fechaPuxada(medePuxada(Date.now(), val));
+      vigia(); preparador(); baroUlt = val.baro ?? baroUlt; viagem(); fechaPuxada(medePuxada(Date.now(), val));
       if (cfg && manda) { am.push([Date.now(), ...COL.map(k => red(val[k]))]); if (am.length > 400) am.splice(0, 100); }
     } catch (e) {
       if (!on) return;
@@ -446,7 +471,7 @@ async function caiu() {
   else { $('go').textContent = 'Conectar'; st('A conexão caiu. Toque em Conectar.', 'er'); }
 }
 $('go').onclick = async () => {
-  if ($('go').textContent === 'Parar') { closing = true; limpa(); try { dev.gatt.disconnect(); } catch { /* já caiu */ } $('go').textContent = 'Conectar'; return st('Parado'); }
+  if ($('go').textContent === 'Parar') { closing = true; fechaViagem(); limpa(); try { dev.gatt.disconnect(); } catch { /* já caiu */ } $('go').textContent = 'Conectar'; return st('Parado'); }
   if (!navigator.bluetooth) return st('Este navegador não tem Bluetooth. Abra esta página no Bluefy.', 'er');
   try { som ??= new (window.AudioContext || window.webkitAudioContext)(); som.resume(); } catch { /* sem som */ }
   fala('Voz ligada.');
@@ -477,7 +502,7 @@ setInterval(async () => {
   if (!cfg || !manda || !on || enviando || !Object.keys(val).length) return;
   enviando = true;
   const d = {}; for (const k in val) d[k] = red(val[k]);
-  if (codigos) d.falhas = codigos;
+  if (codigos) d.falhas = codigos; if (vg) d.viagem = vg;
   if (puxada) d.puxada = puxada;
   d.dids = dids.join(' '); if (res.length) d.parecer = res;
   const mp = mapa; if (mp) d.mapa = mp;
