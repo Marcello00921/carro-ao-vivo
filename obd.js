@@ -1,5 +1,5 @@
 'use strict';
-const VERSAO = 11;
+const VERSAO = 12;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -73,7 +73,7 @@ const LENTO = ['05', '0F', '46', '07', '52', '33'], LENTO2 = ['01', '3C', '43', 
 const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do módulo do motor
 // Trava: só comandos de leitura e de configuração do próprio leitor saem daqui.
 const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A|1902(0D|FF)|ATSH7[0-4E][0-9A-F]|ATSH767|ATCRA7[0-9A-F]{2}|ATFCSH7[0-9A-F]{2}|ATFCSD300000|ATFCSM[01]|ATAR)$/;
-const SIGNIF = { P0300: 'falha de ignição em vários cilindros', P0301: 'falha de ignição no cilindro 1', P0302: 'falha de ignição no cilindro 2', P0303: 'falha de ignição no cilindro 3', P0304: 'falha de ignição no cilindro 4', P0087: 'pressão de combustível baixa', P0088: 'pressão de combustível alta', P0171: 'mistura pobre', P0172: 'mistura rica', P0234: 'pressão do turbo acima do pedido', P0299: 'pressão do turbo abaixo do pedido', P0444: 'circuito da válvula de purga aberto', P0420: 'catalisador com baixa eficiência' };
+const SIGNIF = { P0300: 'falha de ignição em vários cilindros', P0301: 'falha de ignição no cilindro 1', P0302: 'falha de ignição no cilindro 2', P0303: 'falha de ignição no cilindro 3', P0304: 'falha de ignição no cilindro 4', P0087: 'pressão de combustível baixa', P0088: 'pressão de combustível alta', P0171: 'mistura pobre', P0172: 'mistura rica', P0234: 'pressão do turbo acima do pedido', P0299: 'pressão do turbo abaixo do pedido', P0568: 'sinal do botão do piloto automático', P1647: 'codificação do piloto automático não bate entre os módulos', P190D: 'bomba de água do intercooler', P0444: 'circuito da válvula de purga aberto', P0420: 'catalisador com baixa eficiência' };
 
 let juntaVW = true, erroVW = 0, mapa = null, querMapa = false, dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], info = null, som, cils = [], mfAnt = {}, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
 const val = {}; let am = [];
@@ -424,7 +424,7 @@ function codigosDe(r, resp) {
 // Códigos de todos os módulos, com o carro parado. Serviço 19: só lê, não apaga nada.
 const MODULOS = [['7E0', '7E8', 'Motor'], ['7E1', '7E9', 'Câmbio'], ['712', '77C', 'Direção elétrica'], ['70C', '776', 'Coluna de direção'], ['713', '77D', 'Freios e estabilidade'], ['715', '77F', 'Airbag'], ['70E', '778', 'Elétrica da carroceria'], ['710', '77A', 'Central de comunicação'], ['714', '77E', 'Painel'], ['746', '7B0', 'Ar-condicionado'], ['74F', '7B9', 'Câmera dianteira'], ['767', '7D1', 'Conectividade'], ['70B', '775', 'Chave e acesso']];
 const TIPO = { '00': '', '02': 'falha geral de sinal', '04': 'falha interna do módulo', '11': 'curto com o terra', '12': 'curto com o positivo', '13': 'circuito aberto', '14': 'curto com o terra ou circuito aberto', '15': 'curto com o positivo ou circuito aberto', '16': 'tensão baixa', '17': 'tensão alta', '1C': 'tensão fora da faixa', '29': 'sinal inválido', '2F': 'sinal falhando', '31': 'sem sinal', '49': 'falha eletrônica interna', '4B': 'superaquecimento', '54': 'falta de calibração', '55': 'não configurado', '62': 'sinais não batem', '64': 'sinal implausível', '81': 'dado inválido recebido', '82': 'mensagem travada', '83': 'mensagem com erro', '87': 'mensagem não chegou', '88': 'rede desligada', '92': 'funcionamento incorreto', '94': 'funcionou sem comando', '96': 'falha interna da peça', '98': 'superaquecimento' };
-const NOMES = { U0100: 'sem comunicação com o motor', U0101: 'sem comunicação com o câmbio', U0121: 'sem comunicação com os freios', U0126: 'sem comunicação com o sensor de ângulo do volante', U0131: 'sem comunicação com a direção elétrica', U0140: 'sem comunicação com a elétrica da carroceria', U0151: 'sem comunicação com o airbag', U0155: 'sem comunicação com o painel', U0212: 'sem comunicação com a coluna de direção', U0420: 'dado inválido da direção elétrica', U0428: 'dado inválido do ângulo do volante' };
+const NOMES = { U0100: 'sem comunicação com o motor', U0101: 'sem comunicação com o câmbio', U0121: 'sem comunicação com os freios', U0126: 'sem comunicação com o sensor de ângulo do volante', U0131: 'sem comunicação com a direção elétrica', U0140: 'sem comunicação com a elétrica da carroceria', U0151: 'sem comunicação com o airbag', U0155: 'sem comunicação com o painel', U0212: 'sem comunicação com a coluna de direção', U0416: 'dado inválido do controle de estabilidade', U0420: 'dado inválido da direção elétrica', U0428: 'dado inválido do ângulo do volante' };
 function leDtc(r) {
   const ls = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').toUpperCase()).filter(Boolean); let h = '';
   if (ls.some(l => /^[0-9A-F]:/.test(l))) { h = ls.filter(l => /^[0-9A-F]:/.test(l)).map(l => l.slice(2)).join(''); const n = ls.find(l => /^[0-9A-F]{3}$/.test(l)); if (n) { if (h.length < parseInt(n, 16) * 2) return null; h = h.slice(0, parseInt(n, 16) * 2); } }
@@ -443,13 +443,16 @@ async function leModulos() {
       if (!on) return; st('Lendo módulo: ' + nome, 'ok');
       try {
         for (const c of ['ATSH' + tx, 'ATCRA' + rx, 'ATFCSH' + tx, 'ATFCSD300000', 'ATFCSM1']) await cmd(c);
-        const r = await cmd('19020D', 7000), l = leDtc(r); o.push({ nome, l, cru: l === null ? r.replace(/\s+/g, ' ').slice(0, 60) : undefined });
+        const r = await cmd('19020D', 7000), l = leDtc(r), x = {};
+        // Codificação longa e identificação: servem de cópia de segurança. Só leitura.
+        if (l) for (const [k, c] of [['cod', '0600'], ['peca', 'F187'], ['soft', 'F189'], ['nome2', 'F197']]) { try { const b = bytes(await cmd('22' + c, 5000)); if (b && b[0] === 0x62) x[k] = k === 'cod' ? b.slice(3).map(hx).join('') : String.fromCharCode(...b.slice(3).filter(q => q > 31 && q < 127)).replace(/U+$/, '').trim(); } catch { /* segue */ } }
+        o.push({ nome, l, ...x, cru: l === null ? r.replace(/\s+/g, ' ').slice(0, 60) : undefined });
       } catch (e) { o.push({ nome, l: null, cru: e.message }); await pausa(200); }
     }
   } finally { if (on) { for (const c of ['ATFCSM0', 'ATAR', 'ATSH7E0']) await cmd(c).catch(() => {}); st('Ao vivo', 'ok'); } }
   modulos = { em: Date.now(), o };
   const ok = o.filter(x => x.l), com = ok.filter(x => x.l.length), n = com.reduce((a, x) => a + x.l.length, 0), mudo = o.filter(x => !x.l).map(x => x.nome);
-  $('mods').textContent = (com.length ? com.map(x => x.nome + ': ' + x.l.map(dizDtc).join('; ')).join('\n') : 'Nenhum código nos módulos que responderam.') + (mudo.length ? '\nSem resposta: ' + mudo.join(', ') + '.' : '');
+  $('mods').textContent = (com.length ? com.map(x => x.nome + ': ' + x.l.map(dizDtc).join('; ')).join('\n') : 'Nenhum código nos módulos que responderam.') + ok.filter(x => x.cod).map(x => '\nCodificação ' + x.nome + ': ' + x.cod).join('') + (mudo.length ? '\nSem resposta: ' + mudo.join(', ') + '.' : '');
   const pr = [...com].sort((a, b) => b.l.some(x => x.agora) - a.l.some(x => x.agora)).slice(0, 3).map(x => x.nome + ': ' + x.l.slice(0, 2).map(y => dizDtc(y)).join('. ')).join('. ');
   fala(falado(`${ok.length} módulos responderam. ` + (n ? `${n} ${n > 1 ? 'códigos' : 'código'}. ${pr}.` : 'Nenhum código.')));
 }
