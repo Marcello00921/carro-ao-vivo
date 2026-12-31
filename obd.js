@@ -1,5 +1,5 @@
 'use strict';
-const VERSAO = 12;
+const VERSAO = 13;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -42,6 +42,7 @@ const DID = {
   '293B': ['altap', 'Alta: pressão pedida', 'bar', d => W(d) / 10, 0, 2, 20, 400],
   '11C8': ['baixad', 'Baixa: pressão medida', 'bar', d => W(d) / 1000, 1, 2, .3, 15],
   '2025': ['baixad', 'Baixa: pressão medida', 'bar', d => W(d) / 1000, 1, 2, .3, 15],
+  '1AB8': ['baixad', 'Baixa: pressão medida', 'bar', d => S(d) / 1000, 1, 2, .3, 15],
   '11CE': ['baixap', 'Baixa: pressão pedida', 'bar', d => W(d) / 1000, 1, 2, 1, 15],
   '2932': ['baixap', 'Baixa: pressão pedida', 'bar', d => W(d) / 1000, 1, 2, 1, 15],
   '11A4': ['bduty', 'Baixa: comando da bomba', '%', d => W(d) / 655.35, 0, 2, 0, 100],
@@ -75,7 +76,7 @@ const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do mód
 const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A|1902(0D|FF)|ATSH7[0-4E][0-9A-F]|ATSH767|ATCRA7[0-9A-F]{2}|ATFCSH7[0-9A-F]{2}|ATFCSD300000|ATFCSM[01]|ATAR)$/;
 const SIGNIF = { P0300: 'falha de ignição em vários cilindros', P0301: 'falha de ignição no cilindro 1', P0302: 'falha de ignição no cilindro 2', P0303: 'falha de ignição no cilindro 3', P0304: 'falha de ignição no cilindro 4', P0087: 'pressão de combustível baixa', P0088: 'pressão de combustível alta', P0171: 'mistura pobre', P0172: 'mistura rica', P0234: 'pressão do turbo acima do pedido', P0299: 'pressão do turbo abaixo do pedido', P0568: 'sinal do botão do piloto automático', P1647: 'codificação do piloto automático não bate entre os módulos', P190D: 'bomba de água do intercooler', P0444: 'circuito da válvula de purga aberto', P0420: 'catalisador com baixa eficiência' };
 
-let juntaVW = true, erroVW = 0, mapa = null, querMapa = false, dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], info = null, som, cils = [], mfAnt = {}, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
+let juntaVW = true, erroVW = 0, mapa = null, querMapa = false, dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], info = null, cils = [], mfAnt = {}, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
 const val = {}; let am = [];
 
 const log = s => { lines.push(new Date().toLocaleTimeString('pt-BR') + ' ' + s); if (lines.length > 400) lines.splice(0, 100); if (!on || lines.length % 20 === 0) $('log').textContent = lines.slice(-120).join('\n'); };
@@ -237,7 +238,7 @@ async function leVW(l) {
   }
   for (const c of l) { const b = bytes(await cmd('22' + c)); if (b && b[0] === 0x62 && hx(b[1]) + hx(b[2]) === c && b.length >= 3 + DID[c][5]) poe(c, b.slice(3, 3 + DID[c][5])); }
 }
-const G_COMB = ['11D7', '293B', '11C8', '2025', '11CE', '2932'], G_DET = ['13F2', '13F5'], G_DET2 = ['13F3', '13F4'], G_TURBO = ['11DD', '1219', '11A4', '2028'], G_TEMP = ['1282', '128A', '11BD'], G_CAM = ['136E', '1373'], G_PRE = [['1722', '1725'], ['1723', '1724']], G_FC = [['171A', '171D'], ['171B', '171C']];
+const G_COMB = ['11D7', '293B', '11C8', '2025', '1AB8', '11CE', '2932'], G_DET = ['13F2', '13F5'], G_DET2 = ['13F3', '13F4'], G_TURBO = ['11DD', '1219', '11A4', '2028'], G_TEMP = ['1282', '128A', '11BD'], G_CAM = ['136E', '1373'], G_PRE = [['1722', '1725'], ['1723', '1724']], G_FC = [['171A', '171D'], ['171B', '171C']];
 // Pergunta toda a lista com o carro parado e o motor ligado. Para sozinho se o carro andar.
 async function mapeia() {
   const o = {}; let n = 0;
@@ -265,33 +266,36 @@ function vigia() {
 }
 // Teste de puxada: a página mede sozinha, compara com a puxada de 27/12 e fala o resultado.
 // Referência de 27/12 (~96% de etanol): injeção caiu a 165 bar e a correção travou em +25%.
-let px = null, puxada = null, voz = true;
+let px = null, puxada = null;
 const meio = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
 function medePuxada(ag, x) {
   const forte = x.borb > 60 && x.map > 140;
-  if (forte) { px ??= { ini: ag, am: [] }; px.fim = ag; px.am.push([ag, x.rpm, x.map, x.ponto, x.trilho, x.stft, x.baixad > 0 && x.baixap > 0 ? x.baixad / x.baixap : undefined, Math.min(...[x.kn1, x.kn2, x.kn3, x.kn4].filter(Number.isFinite))]); return null; }
+  if (forte) { px ??= { ini: ag, am: [] }; px.fim = ag; px.am.push([ag, x.rpm, x.map, x.ponto, x.trilho, x.stft, x.baixad > 0 && x.baixap > 0 ? x.baixad / x.baixap : undefined, Math.min(...[x.kn1, x.kn2, x.kn3, x.kn4].filter(Number.isFinite)), x.trilho > 0 && x.altap > 0 ? x.trilho / x.altap : undefined]); return null; }
   // Uma troca de marcha derruba a pressão por um instante: só fecha depois de 1,2 s sem carga.
   if (!px || ag - px.fim < 1200) return null;
   const l = px.am, dur = (px.fim - px.ini) / 1000; px = null;
   if (dur < 1.5 || l.length < 6) return null;
   const col = (i, f = l) => f.map(a => a[i]).filter(Number.isFinite), alta = l.filter(a => a[1] >= 4000);
   const firme = l.slice(0, -1).filter(a => a[0] - l[0][0] >= 700), c = col(5, firme), t = col(4, firme), o = { em: ag, dur, giro: Math.max(...col(1)), turbo: Math.max(...col(2)), trilho: t.length ? Math.min(...t) : null, corr: c.length ? Math.max(...c) : null, ponto: meio(col(3, alta)), bx: meio(col(6)), kn: col(7).length ? Math.min(...col(7)) : null };
+  // Duas leituras seguidas abaixo do pedido já contam, mesmo que a pressão ainda pareça alta.
+  const ra = firme.map(a => a[8]); o.ra = null; for (let i = 1; i < ra.length; i++) if (ra[i] > 0 && ra[i - 1] > 0) o.ra = Math.min(o.ra ?? 9, Math.max(ra[i], ra[i - 1]));
   o.vale = o.giro >= 4500 && alta.length >= 5 && t.length > 0 && c.length > 0;
-  o.res = !o.vale ? (o.giro >= 4500 && alta.length >= 5 ? 'sem' : 'curta') : o.trilho >= 200 && o.corr < 15 ? 'boa' : o.trilho < 180 || o.corr >= 24 ? 'ruim' : 'media';
+  o.res = !o.vale ? (o.giro >= 4500 && alta.length >= 5 ? 'sem' : 'curta') : o.trilho < 180 || o.corr >= 24 || (o.ra !== null && o.ra < .8) ? 'ruim' : o.trilho >= 200 && o.corr < 15 && (o.ra === null || o.ra >= .92) ? 'boa' : 'media';
   return o;
 }
 function frase(o) {
   if (o.res === 'curta') return 'Puxada curta. Precisa passar de 4500 giros para comparar.';
   if (o.res === 'sem') return 'Não recebi a pressão da injeção nessa puxada.';
-  const n = `Injeção mínima ${Math.round(o.trilho)} bar. Correção máxima ${Math.round(o.corr)} por cento.` + (o.ponto === null ? '' : ` Ponto ${Math.round(o.ponto)} graus.`);
-  return { boa: 'Puxada boa. O combustível segurou. ', media: 'Melhor que dia 27, mas ainda no limite. ', ruim: 'Faltou combustível, como no dia 27. Não repita. ' }[o.res] + n + (o.res === 'boa' ? '' : o.bx === null ? ' Sem a leitura da bomba de baixa, não separo as duas.' : o.bx < .85 ? ' A bomba de baixa caiu junto.' : ' A bomba de baixa segurou.') + (o.kn !== null && o.kn <= -3 ? ` Detonação: o módulo tirou ${Math.round(-o.kn)} graus.` : '');
+  const n = `Injeção mínima ${Math.round(o.trilho)} bar` + (o.ra !== null && o.ra < .92 ? `, ${Math.round(o.ra * 100)}% do pedido` : '') + `. Correção máxima ${Math.round(o.corr)} por cento.` + (o.ponto === null ? '' : ` Ponto ${Math.round(o.ponto)} graus.`);
+  return { boa: 'Puxada boa. O combustível segurou. ', media: 'No limite: a pressão começou a cair. ', ruim: 'Faltou combustível, como no dia 27. Não repita. ' }[o.res] + n + (o.res === 'boa' ? '' : o.bx === null ? ' Sem a leitura da bomba de baixa, não separo as duas.' : o.bx < .85 ? ' A bomba de baixa caiu junto.' : ' A bomba de baixa segurou.') + (o.kn !== null && o.kn <= -3 ? ` Detonação: o módulo tirou ${Math.round(-o.kn)} graus.` : '');
 }
-function fala(t) { try { if (!voz || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(t); u.lang = 'pt-BR'; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* sem voz: fica na tela */ } }
+// Sem som nenhum: a página não abre alto-falante nem microfone, para não cortar a chamada de voz. Tudo vai para a tela.
+function fala(t) { const e = $('dz'); if (e) { e.textContent = t; e.hidden = false; } }
 function fechaPuxada(o) {
   if (!o) return; const t = frase(o); o.txt = t; puxada = o;
-  $('px').textContent = t; $('px').className = o.res; $('px').hidden = false; if (o.res !== 'curta' || o.giro >= 3800) fala(t);
+  $('px').textContent = t; $('px').className = o.res; $('px').hidden = false; 
 }
-function bipe() { try { for (let i = 0; i < 3; i++) { const o = som.createOscillator(), g = som.createGain(); o.frequency.value = 1100; g.gain.value = .5; o.connect(g).connect(som.destination); o.start(som.currentTime + i * .25); o.stop(som.currentTime + i * .25 + .15); } } catch { /* sem som */ } }
+function bipe() { const b = document.body; if (!b) return; b.style.boxShadow = 'inset 0 0 0 14px #ff5a4d'; setTimeout(() => { b.style.boxShadow = ''; }, 1500); }
 // ===== Preparador: cruza os sistemas em vez de avisar por um número só =====
 let hist = [], faltas = [], res = [], resEm = 0, piIni = null, cgIni = null; const dito = {}, visto = {};
 const NB = v => v.toFixed(1).replace('.', ',');
@@ -310,7 +314,7 @@ function analisa(h, ft, v, cod, tem) {
   const raz = (l, a, b) => meio(l.filter(x => x[a] > 0 && x[b] > 0).map(x => x[a] / x[b]));
   const rb = raz(C.length > 5 ? C : L, 'bx', 'bxp'), ra = raz(L, 'trilho', 'altap'), tr = num(C, 'trilho');
   const abaixo = C.filter(x => x.trilho > 0 && x.altap > 0 && x.trilho < x.altap * .85).length, tMin = min(tr);
-  const falta = tr.length > 5 && (tMin < 180 || abaixo >= 4), limite = tr.length > 5 && !falta && tMin < 200, solta = L.length > 20 && ra !== null && ra < .8, bFraca = rb !== null && rb < .85;
+  const falta = tr.length > 5 && (tMin < 180 || abaixo >= 4), limite = tr.length > 5 && !falta && (tMin < 200 || C.some((x, i) => i && x.altap > 0 && x.trilho < x.altap * .92 && C[i - 1].altap > 0 && C[i - 1].trilho < C[i - 1].altap * .92)), solta = L.length > 20 && ra !== null && ra < .8, bFraca = rb !== null && rb < .85;
   if (falta || solta) {
     const q = falta ? `Pressão da alta caiu para ${Math.round(tMin)} bar na carga` : 'Pressão da alta abaixo do pedido mesmo em carga leve';
     poe('Bomba de alta', 2, q + (rb === null ? '. Sem a leitura da baixa, não dá para dizer qual das duas é' : bFraca ? '. A de baixa caiu junto: comece por ela' : '. A de baixa segurou: o limite está na alta'));
@@ -402,6 +406,7 @@ function telas() {
   const c = document.createElement('style'); c.textContent = '#prep{display:grid;gap:8px;margin:14px 0}#prep div{background:var(--card);border-radius:14px;padding:12px 14px;border-left:6px solid var(--dim)}#prep b{display:block;font-size:15px}#prep span{color:var(--ink);font-size:16px}#prep .n0{border-color:var(--ok)}#prep .n1{border-color:#ffc24b}#prep .n2{border-color:var(--red)}#como{width:100%;min-height:64px;font-size:20px;background:var(--ink);color:var(--bg);margin-top:14px}#px{background:var(--card);font-weight:600;font-size:20px;border-radius:16px;padding:16px;margin:14px 0 0;border-left:6px solid var(--dim)}#px.boa{border-color:var(--ok)}#px.ruim{border-color:var(--red)}'; document.head.append(c);
   const h = document.querySelector('.hero'), novo = (t, i) => { const e = document.createElement(t); e.id = i; return e; };
   if (!$('px')) { const e = novo('p', 'px'); e.hidden = true; h.before(e); }
+  const z = novo('p', 'dz'); z.hidden = true; z.setAttribute('role', 'status'); z.style.cssText = 'background:var(--card);border-radius:16px;padding:16px;margin:14px 0 0;font-size:18px'; h.before(z);
   const b = novo('button', 'como'); b.textContent = 'Como está?'; h.before(b); h.after(novo('div', 'prep'));
   b.onclick = () => fala(!on ? 'Ainda não estou conectado ao carro.' : hist.length < 5 ? 'Espere alguns segundos, ainda estou lendo.' : resumo(res));
   const p = novo('p', 'mods'); p.hidden = true; p.style.whiteSpace = 'pre-line'; $('dtc').after(p);
@@ -512,8 +517,6 @@ async function caiu() {
 $('go').onclick = async () => {
   if ($('go').textContent === 'Parar') { closing = true; fechaViagem(); limpa(); try { dev.gatt.disconnect(); } catch { /* já caiu */ } $('go').textContent = 'Conectar'; return st('Parado'); }
   if (!navigator.bluetooth) return st('Este navegador não tem Bluetooth. Abra esta página no Bluefy.', 'er');
-  try { som ??= new (window.AudioContext || window.webkitAudioContext)(); som.resume(); } catch { /* sem som */ }
-  fala('Voz ligada.');
   try {
     const d = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERV });
     if (d !== dev) d.addEventListener('gattserverdisconnected', caiu);
