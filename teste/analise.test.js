@@ -1,0 +1,26 @@
+// node teste/analise.test.js [amostras.json]   As amostras reais ficam em privado/, fora do git.
+const fs = require('fs'), path = require('path'), a = require('../analise.js'), arq = process.argv[2] ?? path.join(__dirname, '../privado/amostras.json');
+let ruim = 0; const ok = (n, c, x = '') => { console.log((c ? 'ok   ' : 'FALHA ') + n + ' ' + x); if (!c) ruim++; };
+// Sem dado nenhum: nunca pode dizer «Tudo certo».
+ok('sem dado não vira tudo certo', a.manchete(a.analisa({ h: [], v: {}, mf: null })).n === -1);
+const base = { rpm: 2000, map: 60, mapp: 60, borb: 20, lamr: 1, lamb: 1, trilho: 120, altap: 121, stft: 1, ltft: -1, ecu: 13.4 }, h = Array.from({ length: 60 }, (_, i) => ({ ...base, ms: i * 250 }));
+const v = { ...base, agua: 90, mf1: 0, mf2: 0, mf3: 0, mf4: 0 }, mf = { ses: [0, 0, 0, 0], total: [0, 0, 0, 0], min: 3 };
+let m = a.manchete(a.analisa({ h, v, mf, cod: { conf: [], pend: [] } })); ok('motor bom', m.n === 0 && m.t === 'Tudo certo' && /detonação/.test(m.sub), m.sub);
+ok('detonação cega não vira certa', a.analisa({ h, v, mf, vivo: { knLidas: 352, knValor: -.75 } }).find(x => x.s === 'Detonação').n === -1);
+ok('água quente é grave', a.manchete(a.analisa({ h, v: { ...v, agua: 113 }, mf })).n === 2);
+ok('uma leitura ruim sozinha não alarma', a.perigo([{ ...base, borb: 88, map: 200, cg: 900, trilho: 250, altap: 250 }, { ...base, borb: 88, map: 200, cg: 1000, trilho: 90, altap: 250 }]) === null);
+const D = require('../dados.js'), motor = { cru: '0042FD', c: 'P0042', t: 'FD', agora: false };
+ok('número da VW não vira letra errada', D.dizDtc(motor, 'Motor').startsWith('P1647') && D.dizDtc({ cru: '010600', c: 'P0106' }, 'Central').startsWith('Código interno'));
+m = a.analisa({ h, v, mf, cod: { conf: ['P0444'], pend: [] }, mod: { em: 0, o: [{ nome: 'Motor', l: [motor, { cru: '00108C', c: 'P0010', t: '8C', agora: true }] }] } }).find(x => x.s === 'Códigos e EPC');
+ok('EPC aponta o volante e não conta o P0444 duas vezes', /volante/.test(m.t) && m.grande === '2', m.prova);
+for (const c of ['2E1100', '1003', '1085', '2701', '14FFFFFF', '31010203', '2F1100', '04', 'ATSH7DF\r04', '3E80', '1101']) if (D.PODE.test(c)) ok('bloqueia ' + c, false);
+ok('a trava barra gravação, sessão, segurança, apagar e acionar', true);
+if (fs.existsSync(arq)) {
+  const am = JSON.parse(fs.readFileSync(arq)), px = []; let g = [];
+  for (const x of am) { if (a.forteEm(x)) g.push(x); else if (g.length && x.ms - g.at(-1).ms > 1200) { if (g.length > 5 && g.at(-1).ms - g[0].ms > 1500) px.push(g); g = []; } }
+  const r = px.map(l => a.resumePuxada(l)); for (const p of r) console.log('     ', a.horaDe(p.em), 'giro', p.giro, 'nível', p.nivel, 'razão', p.razao?.toFixed(3), 'mín', p.trilho, 'corr', p.corr, 'pobre', p.pobre?.toFixed(3), 'turbo', p.turboRazao?.toFixed(2), p.queda ? JSON.stringify([p.queda, p.fundo, p.cmd0, p.cmd1, p.bped0, p.bped1]) : '');
+  const vale = r.filter(p => p.vale); ok('duas puxadas que valem', vale.length === 2);
+  ok('27/12 grave', vale[0]?.nivel === 2); ok('31/12 grave, não «boa»', vale[1]?.nivel === 2 && vale[1].razao < .88, a.qualBomba(vale[1])?.t);
+  ok('as curtas não acusam falta', r.filter(p => !p.vale).every(p => p.razao === null || p.razao > .94));
+} else console.log('sem amostras reais: só os testes sintéticos');
+process.exit(ruim ? 1 : 0);
