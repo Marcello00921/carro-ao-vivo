@@ -5,6 +5,7 @@ const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
 const SERV = [u16('18f0'), 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', u16('fff0'), u16('ffe0'), u16('ffe5'), '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
 // O que a tela precisa saber. Ela só lê daqui.
+const TELAS = []; // cada arquivo de tela põe a sua aqui
 const E = { ligado: false, ocupado: false, msg: '', erro: false, lendo: '', codigos: lembra('codigos', null), modulos: lembra('modulos', null), parecer: lembra('parecer', []), parecerEm: lembra('parecerEm', 0), perigo: null, envio: '', fila: 0, puxadas: [], viagens: [], mapa: '', mil: null, estudo: lembra('estudo', {}) };
 let muda = () => {}; // a tela troca por sua função de desenhar
 const val = {}, visto = {}, vivo = { kn: false, pi: false, knValor: null, knLidas: 0, piIni: null };
@@ -157,7 +158,7 @@ async function leIgnicao(n) {
 // ===== Amostras, puxadas e viagens =====
 const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'pedal', 'cat', 'altap', 'baixad', 'baixap', 'bduty', 'kn1', 'kn2', 'kn3', 'kn4', 'mapp', 'altae', 'altaf', 'altaa', 'tinj', 'kv1', 'kv2', 'kv3', 'kv4', 'marcha', 'egt', 'came', 'camp'];
 const red = v => v === undefined || v === null ? null : Math.round(v * 100) / 100;
-let hist = [], cgIni = null, px = null, vg = null, am = [];
+let hist = [], cgIni = null, px = null, pxMf = null, vg = null, am = [];
 function anota() {
   const ms = Date.now(), x = { ms }; for (const k of [...COL, 'ltft', 'agua']) { const v = fresco(k, DEVAGAR.includes(k) ? 60000 : 2500); if (v !== undefined) x[k] = v; }
   const f = forteEm(x); cgIni = f ? cgIni ?? ms : null; x.cg = f ? ms - cgIni : -1;
@@ -166,11 +167,12 @@ function anota() {
   return x;
 }
 async function puxada(x) {
-  if (forteEm(x)) { px ??= []; px.push(x); return; }
+  if (forteEm(x)) { if (!px) { px = []; pxMf = [...mfSes]; } px.push(x); return; }
   // Uma troca de marcha derruba a pressão por um instante: só fecha depois de 1,2 s sem carga.
   if (!px || x.ms - px.at(-1).ms < 1200) return;
   const l = px; px = null; if (l.length < 6 || l.at(-1).ms - l[0].ms < 1500) return;
-  const mf = [0, 0, 0, 0]; for (const n of cils) mf[n - 1] = await leIgnicao(n).catch(() => 0);
+  // Conta desde o começo: a falha pode ter sido lida antes de a puxada fechar.
+  for (const n of cils) await leIgnicao(n).catch(() => 0); const mf = mfSes.map((y, i) => y - pxMf[i]);
   const v = agora(), o = resumePuxada(l, { eta: v.eta ?? null, ar: v.ar ?? null, agua: v.agua ?? null, mf: cils.length ? mf : null });
   if (!vivo.kn) o.kn = null; const c = COL.filter(k => l.some(y => y[k] !== undefined));
   const passo = Math.ceil(l.length / 150); o.c = ['ms', ...c]; o.l = l.filter((_, i) => i % passo === 0).map(y => [y.ms - l[0].ms, ...c.map(k => red(y[k]))]); o.v = VERSAO;
@@ -190,13 +192,13 @@ function salvaViagem() { const o = limpaViagem(vg); E.viagens = [...E.viagens.fi
 function fechaViagem() { if (!vg) return; if (vg.fim - vg.em < 60000) { E.viagens = E.viagens.filter(v => v.em !== vg.em); cofre.tira('viagens', vg.em); } else { salvaViagem(); junta1('viagem_fim', limpaViagem(vg)); } vg = null; }
 
 // ===== Laço =====
-let parecerMs = 0, perigoAte = 0;
+let parecerMs = 0, perigoAte = 0, caraSalva = '', salvoEm = 0;
 function pensa(x) {
   const p = perigo(hist); if (p) { E.perigo = p; perigoAte = x.ms + 4000; } else if (x.ms > perigoAte) E.perigo = null;
   if (x.ms - parecerMs < 1000) { if (p) muda(); return; } parecerMs = x.ms;
   const v = agora(); if (vivo.piIni === null && [1, 2, 3, 4].every(n => v['pi' + n] !== undefined)) { vivo.piIni = [v.pi1, v.pi2, v.pi3, v.pi4]; vivo.ptIni = [v.pt1, v.pt2, v.pt3, v.pt4]; }
   E.parecer = analisa({ h: hist, v, ult: ultimaBoa(), cod: E.codigos, mod: E.modulos, vivo, mf: cils.length ? { ses: mfSes, total: mfTotal, min: (x.ms - mfIni) / 60000 } : null });
-  E.parecerEm = x.ms; if (Math.floor(x.ms / 5000) !== Math.floor((x.ms - 1000) / 5000)) { guarda('parecer', JSON.stringify(E.parecer)); guarda('parecerEm', x.ms); }
+  E.parecerEm = x.ms; const cara = E.parecer.map(y => y.n + y.t).join(); if (cara !== caraSalva || x.ms - salvoEm > 5000) { caraSalva = cara; salvoEm = x.ms; guarda('parecer', JSON.stringify(E.parecer)); guarda('parecerEm', x.ms); }
   muda();
 }
 async function falhas() {
@@ -319,7 +321,7 @@ async function conecta() {
   closing = false; tenta();
 }
 // ===== Envio. O endereço e a chave chegam pelo link pessoal (#…), nunca pelo código. =====
-let cfg = null, manda = true, enviando = false, okEm = 0, fila = [], seq = 0;
+let cfg = null, manda = true, pediuHist = false, enviando = false, okEm = 0, fila = [], seq = 0;
 function leCfg() {
   const h = location.hash.slice(1), t = h || guarda('cfg'); if (!t) return;
   try {
@@ -350,6 +352,14 @@ function montaEnvio() {
   if (!on && leva.length) d.atrasado = 1;
   return { d, leva };
 }
+// Só o servidor novo (v: 2) sabe devolver o histórico. No antigo a página nem pergunta.
+async function pedeHistorico() {
+  try {
+    const r = await fetch(cfg.u + '/rest/v1/rpc/carro_envia', { method: 'POST', headers: { apikey: cfg.k, 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: cfg.c, dados: { historico: 1 } }) }), h = r.ok ? (await r.json()).h : null; if (!h) return;
+    for (const [s, l] of [['puxadas', h.puxadas], ['viagens', h.viagens]]) for (const o of l ?? []) if (o?.em && !E[s].some(y => y.em === o.em) && (s === 'viagens' ? Array.isArray(o.mf) : Array.isArray(o.l) && Array.isArray(o.c))) { E[s].push(o); cofre.poe(s, o.em, o); }
+    E.puxadas.sort((a, b) => a.em - b.em); muda();
+  } catch { pediuHist = false; }
+}
 async function envia() {
   if (!cfg || !manda || enviando || (!on && !fila.length)) return;
   const { d, leva } = montaEnvio(); if (!Object.keys(d).length) return; enviando = true;
@@ -358,7 +368,7 @@ async function envia() {
     const r = await fetch(cfg.u + '/rest/v1/rpc/carro_envia', { method: 'POST', signal: ab.signal, headers: { apikey: cfg.k, 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: cfg.c, dados: d }) });
     if (r.status === 400 || r.status === 413) { for (const x of leva) x.erros++; const f = leva.filter(x => x.erros > 3); if (f.length) { log('Envio recusado: ' + f.map(x => x.tipo).join(', ')); tira(f); } }
     if (!r.ok) throw Error(r.status === 401 || r.status === 403 ? 'chave recusada' : 'servidor ' + r.status);
-    const p = (await r.json().catch(() => null))?.p; tira(leva);
+    const j = await r.json().catch(() => null), p = j?.p; tira(leva); if (j?.v >= 2 && !pediuHist) { pediuHist = true; setTimeout(pedeHistorico, 1500); }
     if (p && !pedido && p.id > pedUlt && /^(MODULOS|BUSCA|@7[0-9A-F]{2}( [0-9A-F]{4}){1,20}|[0-9A-F]{4}( [0-9A-F]{4}){0,39})$/.test(p.c)) { pedido = { id: p.id, c: p.c }; pedPos = 0; pedUlt = p.id; }
     okEm = Date.now(); E.envio = 'Enviando';
   } catch (e) { if (!/429/.test(e.message) && Date.now() - okEm > 8000) E.envio = 'Sem internet: guardando no celular'; if (/chave/.test(e.message)) E.envio = 'Link pessoal recusado'; }

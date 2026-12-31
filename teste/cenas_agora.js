@@ -10,6 +10,7 @@ module.exports = {
     const o = await p.evaluate(() => { const x = E.puxadas.at(-1); return { r: x.razao, n: x.nivel, l: x.l.length, dur: x.dur, q: qualBomba(x)?.t, t: E.parecer }; }); console.log('     ', JSON.stringify(o).slice(0, 200));
     t.ok('frase do topo', /Falta combustível/.test(await t.frase(p)), await t.frase(p)); t.ok('nível grave e pressão abaixo de 88%', o.n === 2 && o.r < .88);
     t.ok('detonação aparece como não vista', o.t.find(x => x.s === 'Detonação').n === -1);
+    t.ok('as 2 falhas do cilindro 4 contam nesta puxada', await p.evaluate(() => E.puxadas.at(-1).mf[3] === 2) && o.t.find(x => x.s === 'Ignição').n === 1);
     t.ok('rolagem lateral não existe', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await t.foto(p, 'agora_2_depois'); await t.foto(p, 'agora_2_inteira', true); await p.click('.card button'); await t.espera(700); await p.evaluate(() => scrollTo(0, 330)); await t.espera(200); await t.foto(p, 'agora_3_aberto');
     const cm = await p.evaluate(() => __cmds.filter(c => !PODE.test(c)).length); t.ok('nenhum comando fora da lista de leitura', cm === 0);
