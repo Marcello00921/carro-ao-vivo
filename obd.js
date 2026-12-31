@@ -1,5 +1,5 @@
 'use strict';
-const VERSAO = 14;
+const VERSAO = 14.1;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -73,7 +73,7 @@ const RAPIDO = ['0C', '0B', '0D', '0E', '11', '04'], MEDIO = ['34', '24', '44', 
 const LENTO = ['05', '0F', '46', '07', '52', '33'], LENTO2 = ['01', '3C', '43', '5C', '0A'];
 const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do módulo do motor
 // Trava: só comandos de leitura e de configuração do próprio leitor saem daqui.
-const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A|1902(0D|FF)|ATSH7[0-4E][0-9A-F]|ATSH767|ATCRA7[0-9A-F]{2}|ATFCSH7[0-9A-F]{2}|ATFCSD300000|ATFCSM[01]|ATAR)$/;
+const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A|1902(0D|FF)|ATSH7[0-9A-F]{2}|3E00|ATH1|ATCF700|ATCM700|ATST[0-9A-F]{2}|ATCRA7[0-9A-F]{2}|ATFCSH7[0-9A-F]{2}|ATFCSD300000|ATFCSM[01]|ATAR)$/;
 const SIGNIF = { P0300: 'falha de ignição em vários cilindros', P0301: 'falha de ignição no cilindro 1', P0302: 'falha de ignição no cilindro 2', P0303: 'falha de ignição no cilindro 3', P0304: 'falha de ignição no cilindro 4', P0087: 'pressão de combustível baixa', P0088: 'pressão de combustível alta', P0171: 'mistura pobre', P0172: 'mistura rica', P0234: 'pressão do turbo acima do pedido', P0299: 'pressão do turbo abaixo do pedido', P0568: 'sinal do botão do piloto automático', P1647: 'codificação do piloto automático não bate entre os módulos', P190D: 'bomba de água do intercooler', P0444: 'circuito da válvula de purga aberto', P0420: 'catalisador com baixa eficiência' };
 
 let juntaVW = true, erroVW = 0, mapa = null, dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], info = null, cils = [], mfAnt = {}, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
@@ -257,6 +257,7 @@ async function mapeia() {
 async function atende() {
   if (!pedido || resp) return;
   if (pedido.c === 'MODULOS') { if (val.kmh !== 0) return; const id = pedido.id; pedido = null; await leModulos(); resp = { id, o: { modulos: modulos ? 'lido' : 'falhou' } }; return; }
+  if (pedido.c === 'BUSCA' || pedido.c[0] === '@') { if (val.kmh !== 0) return; const p = pedido; pedido = null; try { resp = { id: p.id, o: p.c === 'BUSCA' ? await busca() : await leDe(p.c) }; } catch (e) { resp = { id: p.id, o: { erro: e.message } }; } return; }
   if (val.borb > 60 || val.map > 130) return;
   const l = pedido.c.split(' '), o = pedido.o ??= {};
   for (let q = 0; q < 6 && pedPos < l.length && on; q++, pedPos++) { try { o[l[pedPos]] = (await cru22(l[pedPos])) ?? '-'; } catch (e) { o[l[pedPos]] = e.message; } }
@@ -441,7 +442,7 @@ function codigosDe(r, resp) {
 // Códigos de todos os módulos, com o carro parado. Serviço 19: só lê, não apaga nada.
 const MODULOS = [['7E0', '7E8', 'Motor'], ['7E1', '7E9', 'Câmbio'], ['712', '77C', 'Direção elétrica'], ['70C', '776', 'Coluna de direção'], ['713', '77D', 'Freios e estabilidade'], ['715', '77F', 'Airbag'], ['70E', '778', 'Elétrica da carroceria'], ['710', '77A', 'Central de comunicação'], ['714', '77E', 'Painel'], ['746', '7B0', 'Ar-condicionado'], ['74F', '7B9', 'Câmera dianteira'], ['767', '7D1', 'Conectividade'], ['70B', '775', 'Chave e acesso']];
 const TIPO = { '00': '', '02': 'falha geral de sinal', '04': 'falha interna do módulo', '11': 'curto com o terra', '12': 'curto com o positivo', '13': 'circuito aberto', '14': 'curto com o terra ou circuito aberto', '15': 'curto com o positivo ou circuito aberto', '16': 'tensão baixa', '17': 'tensão alta', '1C': 'tensão fora da faixa', '29': 'sinal inválido', '2F': 'sinal falhando', '31': 'sem sinal', '49': 'falha eletrônica interna', '4B': 'superaquecimento', '54': 'falta de calibração', '55': 'não configurado', '62': 'sinais não batem', '64': 'sinal implausível', '81': 'dado inválido recebido', '82': 'mensagem travada', '83': 'mensagem com erro', '87': 'mensagem não chegou', '88': 'rede desligada', '92': 'funcionamento incorreto', '94': 'funcionou sem comando', '96': 'falha interna da peça', '98': 'superaquecimento' };
-const NOMES = { U0100: 'sem comunicação com o motor', U0101: 'sem comunicação com o câmbio', U0121: 'sem comunicação com os freios', U0126: 'sem comunicação com o sensor de ângulo do volante', U0131: 'sem comunicação com a direção elétrica', U0140: 'sem comunicação com a elétrica da carroceria', U0151: 'sem comunicação com o airbag', U0155: 'sem comunicação com o painel', U0212: 'sem comunicação com a coluna de direção', U0416: 'dado inválido do controle de estabilidade', U0420: 'dado inválido da direção elétrica', U0428: 'dado inválido do ângulo do volante' };
+const NOMES = { U0100: 'sem comunicação com o motor', U0101: 'sem comunicação com o câmbio', U0121: 'sem comunicação com os freios', U0126: 'sem comunicação com o sensor de ângulo do volante', U0131: 'sem comunicação com a direção elétrica', U0140: 'sem comunicação com a elétrica da carroceria', U0151: 'sem comunicação com o airbag', U0155: 'sem comunicação com o painel', '0042FD': 'P1647, configuração do piloto automático não bate entre os módulos', '0049BB': 'P0568, sinal do botão Set do piloto automático', '00108C': 'P0444, circuito da válvula de purga aberto', U0212: 'sem comunicação com a coluna de direção', U0416: 'dado inválido do controle de estabilidade', U0420: 'dado inválido da direção elétrica', U0428: 'dado inválido do ângulo do volante' };
 function leDtc(r) {
   const ls = r.split(/[\r\n]+/).map(l => l.replace(/\s/g, '').toUpperCase()).filter(Boolean); let h = '';
   if (ls.some(l => /^[0-9A-F]:/.test(l))) { h = ls.filter(l => /^[0-9A-F]:/.test(l)).map(l => l.slice(2)).join(''); const n = ls.find(l => /^[0-9A-F]{3}$/.test(l)); if (n) { if (h.length < parseInt(n, 16) * 2) return null; h = h.slice(0, parseInt(n, 16) * 2); } }
@@ -451,7 +452,28 @@ function leDtc(r) {
   return o;
 }
 let modulos = null, querMod = false;
-const dizDtc = x => x.c + ' ' + x.t + ((NOMES[x.c] ?? SIGNIF[x.c]) ? ', ' + (NOMES[x.c] ?? SIGNIF[x.c]) : '') + (TIPO[x.t] ? ', ' + TIPO[x.t] : '') + (x.agora ? ' (ativo agora)' : ' (gravado)');
+const dizDtc = x => NOMES[x.cru] ? NOMES[x.cru] + (x.agora ? ' (ativo agora)' : ' (gravado)') : x.cru.startsWith('0') ? 'código VW ' + parseInt(x.cru, 16) + (x.agora ? ' (ativo agora)' : ' (gravado)') : x.c + ' ' + x.t + ((NOMES[x.c] ?? SIGNIF[x.c]) ? ', ' + (NOMES[x.c] ?? SIGNIF[x.c]) : '') + (TIPO[x.t] ? ', ' + TIPO[x.t] : '') + (x.agora ? ' (ativo agora)' : ' (gravado)');
+const VOLTA = ['ATFCSM0', 'ATH0', 'ATAR', 'ATST32', 'ATSH7E0'];
+async function volta() { if (on) { for (const c of VOLTA) await cmd(c).catch(() => {}); st('Ao vivo', 'ok'); } }
+const par = tx => tx >= 0x7E0 ? tx + 8 : tx + 0x6A, h3 = n => n.toString(16).toUpperCase().padStart(3, '0');
+async function mira(tx) { for (const c of ['ATSH' + h3(tx), 'ATCRA' + h3(par(tx)), 'ATFCSH' + h3(tx), 'ATFCSD300000', 'ATFCSM1']) await cmd(c); }
+async function ident(l) { const x = {}; for (const c of l) { try { const b = bytes(await cmd('22' + c, 5000)); x[c] = b && b[0] === 0x62 ? (/^F1/.test(c) ? String.fromCharCode(...b.slice(3).filter(q => q > 31 && q < 127)).replace(/U+$/, '').trim() : b.slice(3).map(hx).join('')) : null; } catch (e) { x[c] = null; } } return x; }
+// Lê códigos de um módulo pelo endereço dele. Só leitura, com o carro parado.
+async function leDe(c) { const [m, ...l] = c.slice(1).split(' '); try { await mira(parseInt(m, 16)); const x = await ident(l); x.falhas = leDtc(await cmd('19020D', 7000).catch(() => '')); return x; } finally { await volta(); } }
+// Descobre quais módulos existem: chama todos de uma vez e anota quem responde. Se quase ninguém responder, tenta um por um.
+async function busca() {
+  const o = { cru: '', achou: {} }, fim = Date.now() + 60000; let l = [];
+  try {
+    st('Procurando os módulos', 'ok'); for (const c of ['ATFCSM0', 'ATH1', 'ATCF700', 'ATCM700', 'ATST64', 'ATSH700']) await cmd(c);
+    o.cru = (await cmd('3E00', 7000)).replace(/\s+/g, ' ').slice(0, 600);
+    l = [...new Set([...o.cru.matchAll(/(?:^| )(7[0-9A-F]{2})027E/g)].map(m => parseInt(m[1], 16) - 0x6A))].filter(n => n >= 0x700 && n < 0x796);
+    await cmd('ATH0'); await cmd('ATAR'); await cmd('ATST19');
+    if (l.length < 4) { l = []; o.varreu = true; for (let n = 0x700; n < 0x796 && on && Date.now() < fim; n++) { try { await cmd('ATSH' + h3(n)); await cmd('ATCRA' + h3(par(n))); const b = await cmd('3E00', 2000); if (/7E00|7F3E/.test(b.replace(/\s/g, ''))) l.push(n); } catch { /* segue */ } o.ate = h3(n); } }
+    await cmd('ATST32');
+    for (const n of l) { if (!on) break; try { await mira(n); o.achou[h3(n)] = await ident(['F197', 'F187', '0600']); } catch (e) { o.achou[h3(n)] = e.message; } }
+  } finally { await volta(); }
+  return o;
+}
 async function leModulos() {
   await le(['0D']); if (val.kmh > 0) return fala('Só com o carro parado.');
   const o = []; $('mods').hidden = false; $('mods').textContent = 'Lendo os módulos…';
@@ -459,7 +481,7 @@ async function leModulos() {
     for (const [tx, rx, nome] of MODULOS) {
       if (!on) return; st('Lendo módulo: ' + nome, 'ok');
       try {
-        for (const c of ['ATSH' + tx, 'ATCRA' + rx, 'ATFCSH' + tx, 'ATFCSD300000', 'ATFCSM1']) await cmd(c);
+        for (const c of ['ATSH' + tx, 'ATCRA' + rx, 'ATFCSH' + tx, 'ATFCSD300000', 'ATFCSM1']) await cmd(c).catch(() => cmd(c));
         const r = await cmd('19020D', 7000), l = leDtc(r), x = {};
         // Codificação longa e identificação: servem de cópia de segurança. Só leitura.
         if (l) for (const [k, c] of [['cod', '0600'], ['peca', 'F187'], ['soft', 'F189'], ['nome2', 'F197']]) { try { const b = bytes(await cmd('22' + c, 5000)); if (b && b[0] === 0x62) x[k] = k === 'cod' ? b.slice(3).map(hx).join('') : String.fromCharCode(...b.slice(3).filter(q => q > 31 && q < 127)).replace(/U+$/, '').trim(); } catch { /* segue */ } }
@@ -569,13 +591,13 @@ setInterval(async () => {
     const r = await fetch(cfg.u + '/rest/v1/rpc/carro_envia', { method: 'POST', signal: ab.signal, headers: { apikey: cfg.k, 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: cfg.c, dados: d }) });
     if (!r.ok) throw Error('servidor ' + r.status);
     const p = (await r.json().catch(() => null))?.p;
-    am = am.filter(x => !lote.includes(x)); if (puxada === d.puxada) puxada = null; if (md && modulos === md) modulos = null; if (mp && mapa === mp) { mapa = null; guarda('mapPos', JSON.stringify([VERSAO, mp.ate])); } if (rs && resp === rs) resp = null; if (info === ini) info = null;
-    if (p && !pedido && !resp && p.id > pedUlt && /^(MODULOS|[0-9A-F]{4}( [0-9A-F]{4}){0,39})$/.test(p.c)) { pedido = { id: p.id, c: p.c }; pedPos = 0; pedUlt = p.id; }
+    am = am.filter(x => !lote.includes(x)); if (puxada === d.puxada) puxada = null; if (md && modulos === md) modulos = null; if (mp && mapa === mp) { mapa = null; guarda('mapPos', JSON.stringify([14, mp.ate])); } if (rs && resp === rs) resp = null; if (info === ini) info = null;
+    if (p && !pedido && !resp && p.id > pedUlt && /^(MODULOS|BUSCA|@7[0-9A-F]{2}( [0-9A-F]{4}){1,20}|[0-9A-F]{4}( [0-9A-F]{4}){0,39})$/.test(p.c)) { pedido = { id: p.id, c: p.c }; pedPos = 0; pedUlt = p.id; }
     okEm = Date.now(); if (manda) pinta('Enviando ao vivo');
   } catch (e) { if (manda) pinta(Date.now() - okEm > 8000 ? 'Sem envio: ' + (e.name === 'AbortError' ? 'internet lenta' : e.message) : undefined); }
   clearTimeout(t); enviando = false;
 }, 1200);
-telas(); try { const g = JSON.parse(guarda('mapPos') || 'null'); if (g && g[0] === VERSAO) mapPos = mapSalvo = g[1]; } catch { /* nada guardado */ }
+telas(); try { const g = JSON.parse(guarda('mapPos') || 'null'); if (g && g[0] === 14) mapPos = mapSalvo = g[1]; } catch { /* nada guardado */ }
 addEventListener('hashchange', leCfg); pinta(); leCfg();
 $('fa').onclick = () => { faults = true; $('fa').disabled = true; $('dtc').textContent = 'Lendo falhas…'; };
 $('cp').onclick = async () => { const t = lines.join('\n'); $('log').textContent = t; try { await navigator.clipboard.writeText(t); $('cp').textContent = 'Copiado'; } catch { document.querySelector('details').open = true; $('cp').textContent = 'Copie o texto abaixo'; } setTimeout(() => $('cp').textContent = 'Copiar diagnóstico', 2500); };
