@@ -39,13 +39,18 @@ const DID = {
   '11C8': ['baixad', 'Bomba de baixa: pressão real', 'bar', d => W(d) / 1000, 1, 2, .3, 15, 'suposição'],
   '2025': ['baixad', 'Bomba de baixa: pressão real', 'bar', d => W(d) / 1000, 1, 2, .3, 15, 'suposição'],
   '1AB8': ['baixad', 'Bomba de baixa: pressão real', 'bar', d => S(d) / 1000, 1, 2, .3, 15, 'suposição'],
-  // A base chama de «comando do turbo», mas aqui isso daria mais de 100%. Fica cru até o comportamento dizer o que é.
-  '1219': ['c1219', 'Sem nome provado (candidato a pressão da baixa)', 'cru', d => W(d), 0, 2, 0, 65535, 'suposição'],
+  // A base chama de «comando do turbo», mas aqui isso daria mais de 100%. Também não é a pressão da baixa: em 31/12 não acompanhou o pedido.
+  '1219': ['c1219', 'Sem nome provado', 'cru', d => W(d), 0, 2, 0, 65535, 'suposição'],
   '13F2': ['kn1', 'Detonação: ponto tirado, cil. 1', '°', d => A(d) * .375 - 48, 1, 1, -20, 5, 'suposição'],
   '13F5': ['kn2', 'Detonação: ponto tirado, cil. 2', '°', d => A(d) * .375 - 48, 1, 1, -20, 5, 'suposição'],
   '13F3': ['kn3', 'Detonação: ponto tirado, cil. 3', '°', d => A(d) * .375 - 48, 1, 1, -20, 5, 'suposição'],
   '13F4': ['kn4', 'Detonação: ponto tirado, cil. 4', '°', d => A(d) * .375 - 48, 1, 2, -20, 5, 'suposição'],
   '11DD': ['mapp', 'Turbo: pressão pedida', 'kPa', d => W(d) / 128, 0, 2, 10, 400, 'confirmado'],
+  // Quatro códigos vizinhos de 1 byte, em zero com o pé leve. A base dá nome de atraso do ponto só ao 10E5; a ordem dos cilindros não está provada.
+  '10E2': ['kr1', 'Candidato 1 a atraso do ponto por detonação', '°', d => (A(d) > 127 ? A(d) - 256 : A(d)) * .75, 1, 1, -40, 10, 'suposição'],
+  '10E3': ['kr2', 'Candidato 2 a atraso do ponto por detonação', '°', d => (A(d) > 127 ? A(d) - 256 : A(d)) * .75, 1, 1, -40, 10, 'suposição'],
+  '10E4': ['kr3', 'Candidato 3 a atraso do ponto por detonação', '°', d => (A(d) > 127 ? A(d) - 256 : A(d)) * .75, 1, 1, -40, 10, 'suposição'],
+  '10E5': ['kr4', 'Candidato 4 a atraso do ponto por detonação', '°', d => (A(d) > 127 ? A(d) - 256 : A(d)) * .75, 1, 1, -40, 10, 'suposição'],
   // Achados no mapeamento de 31/12. Nomes da base aberta; ainda sem prova pelo comportamento.
   '11D5': ['altae', 'Bomba de alta: erro de pressão', 'bar', d => S(d) / 200, 1, 2, -400, 400, 'suposição'],
   '10EB': ['altaf', 'Bomba de alta: ângulo de fechamento da válvula', '°', d => S(d) / 10, 1, 2, -400, 400, 'suposição'],

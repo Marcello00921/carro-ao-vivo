@@ -9,6 +9,11 @@ let m = a.manchete(a.analisa({ h, v, mf, cod: { conf: [], pend: [] } })); ok('mo
 ok('detonação cega não vira certa', a.analisa({ h, v, mf, vivo: { knLidas: 352, knValor: -.75 } }).find(x => x.s === 'Detonação').n === -1);
 ok('água quente é grave', a.manchete(a.analisa({ h, v: { ...v, agua: 113 }, mf })).n === 2);
 ok('uma leitura ruim sozinha não alarma', a.perigo([{ ...base, borb: 88, map: 200, cg: 900, trilho: 250, altap: 250 }, { ...base, borb: 88, map: 200, cg: 1000, trilho: 90, altap: 250 }]) === null);
+// Os arquivos dividem o mesmo espaço na página: nome repetido derruba um deles.
+const juntos = fs.readFileSync(path.join(__dirname, '../carrega.js'), 'utf8').match(/\[(.*?)\]/)[1].match(/\w+/g).map(f => fs.readFileSync(path.join(__dirname, `../${f}.js`), 'utf8')).join('\n'); let rep = ''; try { new Function(juntos); } catch (e) { rep = e.message; } ok('nenhum nome repetido entre os arquivos', !rep, rep);
+{ const src = fs.readFileSync(path.join(__dirname, '../carro.js'), 'utf8'), i = src.indexOf('function somaEstudo'), f = src.indexOf('async function estuda');
+  const E2 = { estudo: {} }, y = new Function('A', 'W', 'REFS', 'E', src.slice(i, f) + '; return { somaEstudo, parecido };')(d => d[0], d => d[0] * 256 + d[1], ['rpm', 'agua'], E2); for (let n = 0; n < 100; n++) { const r = 900 + n * 20; y.somaEstudo('X', [r * 4 >> 8, r * 4 & 255], { rpm: r, agua: 90 + n % 3 }); }
+  const q = y.parecido(E2.estudo.X); ok('estudo acha que o código anda com o giro', q[0][0] === 'rpm' && q[0][1] > .99 && Math.abs(q[1][1]) < .2, JSON.stringify(q)); }
 const D = require('../dados.js'), motor = { cru: '0042FD', c: 'P0042', t: 'FD', agora: false };
 ok('número da VW não vira letra errada', D.dizDtc(motor, 'Motor').startsWith('P1647') && D.dizDtc({ cru: '010600', c: 'P0106' }, 'Central').startsWith('Código interno'));
 m = a.analisa({ h, v, mf, cod: { conf: ['P0444'], pend: [] }, mod: { em: 0, o: [{ nome: 'Motor', l: [motor, { cru: '00108C', c: 'P0010', t: '8C', agora: true }] }] } }).find(x => x.s === 'Códigos e EPC');

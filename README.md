@@ -11,7 +11,9 @@ Só leitura: não apaga códigos, não grava e não aciona nada no carro. Os nú
 - `analise.js`: o parecer. Roda também no Node.
 - `cofre.js`: memória do aparelho.
 - `carro.js`: Bluetooth, laço de leitura, puxadas, viagens e envio.
-- `tela.js`: desenho das telas.
+- `tela.js`: moldura, telas Agora e Módulos. `puxadas.js`, `viagens.js` e `codigos.js`: as outras três.
+- `MAPA.md`: os códigos que o módulo do motor respondeu, com nome, fórmula e confiança.
+- `banco/`: mudança proposta no servidor e a volta. Não aplicada.
 - `obd.js`: versão 14 inteira, guardada como volta. Para voltar, basta o `carrega.js` antigo.
 
 ## Regras do parecer

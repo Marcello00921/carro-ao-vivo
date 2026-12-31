@@ -13,9 +13,8 @@ Uma etapa por vez. Cada uma fecha com teste no simulador e um commit. Nada vai a
 
 | O que | Por que importa | Como |
 |---|---|---|
-| Pressão real da bomba de baixa | Sem ela não dá para dizer qual bomba limita | Mapear com o motor desligado; manômetro na oficina resolve de vez |
-| Código `1219` | Candidato a pressão da baixa: três leituras acompanharam o pedido | A versão 15 já grava junto com o pedido |
-| Detonação por cilindro | O único código que respondeu nunca mudou de valor | Mapear e procurar um código que se mexa com a carga |
-| Motivo do EPC | O módulo do motor e a coluna de direção não responderam à leitura completa | Ler os módulos com a ignição ligada e o motor desligado |
+| Pressão real da bomba de baixa | Sem ela não dá para dizer qual bomba limita | O módulo não oferece (3.219 códigos perguntados). Manômetro na oficina ou sensor à parte |
+| Detonação por cilindro | O código com esse nome nunca mudou de valor | A versão 15 grava quatro candidatos (`10E2` a `10E5`) e os quatro sensores crus com o pé embaixo |
+| Coluna de direção | Não respondeu em 70C/776 | Achar o endereço certo ou ler com aparelho da marca |
 | Etanol abaixo de 92% | Não há medida para comparar | Só em dinamômetro, com o preparador, e com a detonação visível |
 | Temperatura do câmbio | Sem código conhecido para o Aisin deste carro | Pesquisar e testar parado |

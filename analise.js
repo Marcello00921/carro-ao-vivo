@@ -46,7 +46,7 @@ function resumePuxada(l, extra = {}) {
   }
   const rb = c.map(x => x.baixad > 0 && x.baixap > 0 ? x.baixad / x.baixap : NaN); o.baixa = firme(rb, true);
   if (o.baixa !== null) { const kb = rb.findIndex((v, i) => v < LIM.baixa[0] && (rb[i + 1] ?? rb[i - 1]) < LIM.baixa[0]); o.baixaAntes = kb >= 0 && (k < 0 || kb <= k); }
-  const kn = c.map(x => Math.min(...nums([x.kn1, x.kn2, x.kn3, x.kn4]))); o.kn = firme(kn.map(v => Number.isFinite(v) ? v : NaN), true);
+  const kn = c.map(x => Math.min(...nums([x.kn1, x.kn2, x.kn3, x.kn4, x.kr1, x.kr2, x.kr3, x.kr4]))); o.kn = firme(kn.map(v => Number.isFinite(v) ? v : NaN), true);
   o.vale = o.giro >= 4500 && alto.length >= 5 && o.trilho !== null;
   o.nivel = !o.vale ? -1 : Math.max(o.razao !== null ? pior(o.razao, LIM.alta, false) : pior(o.trilho, LIM.altaSem, false), pior(o.corr, LIM.corr), pior(o.pobre, LIM.pobre));
   return o;
@@ -58,7 +58,7 @@ function qualBomba(p) {
     if (p.baixaAntes) return { t: 'A bomba de baixa caiu primeiro', cert: 'média', prova: `A baixa entregou ${pct(p.baixa)} do pedido antes de a alta cair.`, falta: 'Repetir a medida para confirmar.' };
     if (p.baixa >= LIM.baixa[0]) return { t: 'O limite está na bomba de alta', cert: 'média', prova: `A baixa manteve ${pct(p.baixa)} do pedido enquanto a alta caía.`, falta: 'Repetir a medida para confirmar.' };
   }
-  const falta = 'Pressão real da bomba de baixa. O módulo recusou os três códigos conhecidos.';
+  const falta = 'Pressão real da bomba de baixa. O módulo do motor não oferece essa leitura: 3.219 códigos perguntados. Só manômetro ou sensor à parte resolve.';
   if (p.cmd1 >= 80 && p.cmd0 !== null && p.cmd1 - p.cmd0 >= 10 && !(p.bped1 > p.bped0 * 1.1)) return { t: 'Suspeita na bomba de baixa', cert: 'baixa', prova: `O comando dela foi de ${R(p.cmd0)}% para ${R(p.cmd1)}% sem o pedido subir.`, falta };
   if (p.cmd1 !== null && p.cmd1 !== undefined && p.cmd1 < 75) return { t: 'Sinal fraco contra a bomba de alta', cert: 'baixa', prova: `A baixa ainda tinha folga: comando em ${R(p.cmd1)}%.`, falta };
   return { t: 'Não sei qual das duas limita', cert: 'baixa', prova: 'Sem leitura que separe as duas.', falta };
@@ -102,8 +102,8 @@ function analisa(c) {
   const oqDet = 'Explosão fora de hora dentro do cilindro. O módulo atrasa o ponto para se proteger.';
   const pnov = [1, 2, 3, 4].filter(n => vivo.piIni && (v['pi' + n] > vivo.piIni[n - 1] || v['pt' + n] > vivo.ptIni?.[n - 1])), pt = [1, 2, 3, 4].filter(n => v['pt' + n] > 0).map(n => `${v['pt' + n]} no cil. ${n}`);
   if (pnov.length) poe('Detonação', 2, 'Pré-ignição registrada', { grande: 'cil. ' + pnov.join(' e '), oque: oqDet, prova: `O contador do módulo subiu no cilindro ${pnov.join(' e ')}.`, cert: 'média', acao: 'Tire o pé e não force mais o motor. Fale com o preparador antes de voltar a usar.' });
-  else if (vivo.kn && ult && ult.kn !== null) { const n = ult.kn <= -6 ? 2 : ult.kn <= -3 ? 1 : 0; poe('Detonação', n, n ? 'O módulo atrasou o ponto' : 'Sem atraso importante', { grande: N1(ult.kn) + '°', oque: oqDet, prova: `${quando}${eta}: até ${N1(-ult.kn)}° tirados.`, cert: 'média', acao: n ? 'Não use o pé embaixo até o fim. Leve esta leitura ao preparador.' : 'Nada a fazer.' }); }
-  else poe('Detonação', -1, 'Não consigo ver', { oque: oqDet, prova: vivo.knLidas > 20 ? `O único código que respondeu (13F4) ficou parado em ${N1(vivo.knValor)}° em ${vivo.knLidas} leituras. Valor que nunca muda não serve de prova.` + (pt.length ? ` Pré-ignição antiga no contador do módulo: ${pt.join(', ')}.` : '') : 'Nenhum código de detonação deste módulo foi confirmado.', cert: '', acao: 'Trate como desconhecido. Não use etanol mais baixo contando com esta leitura.', falta: 'Um código de detonação que se mexa. Os quatro sensores crus já estão sendo gravados para descobrir isso.' });
+  else if (vivo.kn && ult && ult.kn !== null) { const n = ult.kn <= -6 ? 2 : ult.kn <= -3 ? 1 : 0; poe('Detonação', n, n ? 'O módulo atrasou o ponto' : 'Sem atraso importante', { grande: N1(ult.kn) + '°', oque: oqDet, prova: `${quando}${eta}: até ${N1(-ult.kn)}° tirados, no código que se mexeu.`, cert: 'baixa, o nome do código ainda não está provado', acao: n ? 'Não use o pé embaixo até o fim. Leve esta leitura ao preparador.' : 'Nada a fazer.' }); }
+  else poe('Detonação', -1, 'Não consigo ver', { oque: oqDet, prova: vivo.knLidas > 20 ? `O único código que respondeu (13F4) ficou parado em ${N1(vivo.knValor)}° em ${vivo.knLidas} leituras. Valor que nunca muda não serve de prova.` + (pt.length ? ` Pré-ignição antiga no contador do módulo: ${pt.join(', ')}.` : '') : 'Nenhum código de detonação deste módulo foi confirmado.', cert: '', acao: 'Trate como desconhecido. Não use etanol mais baixo contando com esta leitura.', falta: 'Ver se os quatro códigos candidatos (10E2 a 10E5) se mexem com o pé embaixo. Com o pé leve estão em zero, como se espera.' });
 
   // Ignição
   const oqIgn = 'Falha de ignição: o cilindro não queimou a mistura naquela volta.';

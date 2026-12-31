@@ -82,7 +82,7 @@ async function liga() {
   junta = juntaVW = true; erroJunta = erroVW = 0; falhouDid = {};
   // Na segunda vez em diante usa os códigos que este carro já aceitou, e a tela abre sem espera.
   const g = lembra('dids', null), cru = {};
-  if (g?.v === VERSAO && g.l.length) dids = g.l; else await provaDids(cru);
+  if (g?.v === VERSAO && ESSENCIAIS.every(c => g.l.includes(c))) dids = g.l; else await provaDids(cru);
   cils = []; vivo.piIni = null;
   for (const n of [1, 2, 3, 4]) { const c = '06A' + (n + 1); try { const x = await cmd(c, 5000); cru[c] = x.replace(/\s+/g, ' ').slice(0, 80); const v = ignicao(x, n); if (v !== null) { cils.push(n); mfAnt[n] = v; poe('mf' + n, v); } } catch (e) { cru[c] = e.message; } }
   mfSes = [0, 0, 0, 0]; mfIni = Date.now(); nfAnt = null; querFalhas = true; hist = []; px = null;
@@ -92,6 +92,8 @@ async function liga() {
   try { await navigator.wakeLock?.request('screen'); } catch { /* opcional */ }
   laco();
 }
+// Se um destes faltou, o carro pode ter recusado por um instante: pergunta tudo de novo na próxima conexão.
+const ESSENCIAIS = ['11D7', '11CE', '11A4', '11DD', '10E2', '10E5'];
 async function provaDids(cru) {
   dids = []; const tem = new Set();
   for (const c in DID) { if (tem.has(DID[c][0])) continue; try { const r = await cmd('22' + c), v = umDid(bytes(r), c); cru[c] = r.replace(/\s+/g, ' ').slice(0, 40); if (v !== null) { dids.push(c); tem.add(DID[c][0]); poe(DID[c][0], v); } } catch (e) { cru[c] = e.message; } }
@@ -135,7 +137,7 @@ async function le(l) {
 function umDid(b, c) { if (!b || b[0] !== 0x62 || hx(b[1]) + hx(b[2]) !== c || b.length < 3 + DID[c][5]) return null; const v = DID[c][3](b.slice(3)); return cabe(DID[c], v) ? v : null; }
 function poeDid(c, d) {
   const v = umDid([0x62, parseInt(c.slice(0, 2), 16), parseInt(c.slice(2), 16), ...d], c); if (v === null) return; const k = DID[c][0]; poe(k, v); falhouDid[c] = 0;
-  if (/^kn/.test(k)) { if (vivo.knLidas && vivo['u' + k] !== undefined && vivo['u' + k] !== v) vivo.kn = true; vivo['u' + k] = v; vivo.knValor = v; vivo.knLidas++; }
+  if (/^k[nr]\d/.test(k)) { if (vivo['u' + k] !== undefined && vivo['u' + k] !== v) vivo.kn = true; vivo['u' + k] = v; if (k[1] === 'n') { vivo.knValor = v; vivo.knLidas++; } }
 }
 async function leVW(l) {
   l = l.filter(c => dids.includes(c)); if (!l.length) return;
@@ -156,7 +158,7 @@ async function leIgnicao(n) {
   return d;
 }
 // ===== Amostras, puxadas e viagens =====
-const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'pedal', 'cat', 'altap', 'baixad', 'baixap', 'bduty', 'kn1', 'kn2', 'kn3', 'kn4', 'mapp', 'altae', 'altaf', 'altaa', 'tinj', 'kv1', 'kv2', 'kv3', 'kv4', 'marcha', 'egt', 'came', 'camp'];
+const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'pedal', 'cat', 'altap', 'baixad', 'baixap', 'bduty', 'kn1', 'kn2', 'kn3', 'kn4', 'mapp', 'altae', 'altaf', 'tinj', 'kr1', 'kr2', 'kr3', 'kr4', 'kv1', 'kv2', 'kv3', 'kv4', 'marcha', 'egt', 'came', 'camp'];
 const red = v => v === undefined || v === null ? null : Math.round(v * 100) / 100;
 let hist = [], cgIni = null, px = null, pxMf = null, vg = null, am = [];
 function anota() {
@@ -176,7 +178,7 @@ async function puxada(x) {
   const v = agora(), o = resumePuxada(l, { eta: v.eta ?? null, ar: v.ar ?? null, agua: v.agua ?? null, mf: cils.length ? mf : null });
   if (!vivo.kn) o.kn = null; const c = COL.filter(k => l.some(y => y[k] !== undefined));
   const passo = Math.ceil(l.length / 150); o.c = ['ms', ...c]; o.l = l.filter((_, i) => i % passo === 0).map(y => [y.ms - l[0].ms, ...c.map(k => red(y[k]))]); o.v = VERSAO;
-  E.puxadas.push(o); E.puxadas.sort((a, b) => a.em - b.em); await cofre.poe('puxadas', o.em, o); junta1('puxada', o); if (vg) vg.puxadas++; muda();
+  E.puxadas.push(o); E.puxadas.sort((a, b) => a.em - b.em); await cofre.poe('puxadas', o.em, o); junta1('puxada', o); if (vg) { vg.puxadas++; vg.pior = Math.max(vg.pior ?? -1, o.nivel); } muda();
 }
 const ultimaBoa = () => E.puxadas.filter(p => p.vale).at(-1) ?? null;
 function viagem(x) {
@@ -189,7 +191,7 @@ function viagem(x) {
 }
 const limpaViagem = o => { const { ms, salvo, ...r } = o; r.km = red(r.km); return r; };
 function salvaViagem() { const o = limpaViagem(vg); E.viagens = [...E.viagens.filter(v => v.em !== o.em), o]; cofre.poe('viagens', o.em, o); }
-function fechaViagem() { if (!vg) return; if (vg.fim - vg.em < 60000) { E.viagens = E.viagens.filter(v => v.em !== vg.em); cofre.tira('viagens', vg.em); } else { salvaViagem(); junta1('viagem_fim', limpaViagem(vg)); } vg = null; }
+function fechaViagem() { if (!vg) return; if (vg.fim - vg.em < 60000) { E.viagens = E.viagens.filter(v => v.em !== vg.em); cofre.tira('viagens', vg.em); } else { salvaViagem(); junta1('viagem_fim', limpaViagem(vg)); guarda('estudo', JSON.stringify(E.estudo)); junta1('estudo', { em: vg.em, o: Object.fromEntries(Object.entries(E.estudo).map(([c, e]) => [c, [e.n, e.min, e.max, ...parecido(e).slice(0, 3).map(([k, r]) => k + ':' + r.toFixed(2))]])) }); } vg = null; }
 
 // ===== Laço =====
 let parecerMs = 0, perigoAte = 0, caraSalva = '', salvoEm = 0;
@@ -206,7 +208,7 @@ async function falhas() {
   for (const [c, resp, k] of [['03', '43', 'conf'], ['07', '47', 'pend'], ['0A', '4A', 'perm']]) { const r = await cmd(c, 6000); log(c + ' → ' + r.replace(/[\r\n]+/g, ' | ')); q[k] = codigosDe(r, resp); }
   E.codigos = q; guarda('codigos', JSON.stringify(q)); muda();
 }
-const G_TEMP = ['1282', '128A', '11BD'], CARGA = [['11DD', '10EB', '128C'], ['120E', '120F', '1210'], ['1211', '11D5', '10EA']], G_PI = [['1722', '1725'], ['1723', '1724'], ['1715', '1718'], ['1716', '1717']], G_FC = [['171A', '171D'], ['171B', '171C']];
+const G_TEMP = ['1282', '128A', '11BD'], CARGA = [['10E2', '10E3', '10E4'], ['10E5', '11DD', '10EB'], ['120E', '120F', '1210'], ['1211', '11D5', '128C']], G_PI = [['1722', '1725'], ['1723', '1724'], ['1715', '1718'], ['1716', '1717']], G_FC = [['171A', '171D'], ['171B', '171C']];
 async function laco() {
   let i = 0, err = 0;
   while (on) {
@@ -214,16 +216,16 @@ async function laco() {
       const quente = forteEm({ borb: val.borb, map: val.map });
       await le(RAPIDO); await le(quente ? MEDIO.filter(p => p !== '49') : MEDIO);
       if (quente) { // Com o pé embaixo só entram combustível, ignição e turbo.
-        await leVW(['11D7', '11CE', '11A4']); if (i % 2) await leVW(['11C8', '2025', '1AB8']); await leVW(CARGA[i % 3]);
+        await leVW(['11D7', '11CE', '11A4']); if (i % 2) await leVW(['11C8', '2025', '1AB8']); await leVW(CARGA[i % 4]);
       } else {
         if (i % 2 === 0) await leVW(['11D7', '11CE', '11A4']); else await leVW(['11DD', '11C8', '2025', '1AB8']);
-        if (i % 4 === 1) await leVW(CARGA[(i - 1) / 4 % 3]); if (i % 12 === 3) { await leVW(['13F2', '13F5', '13F3']); await leVW(['13F4', '14CB', '1219']); } if (i % 6 === 2) await leVW(['136E', '1373']); if (i % 12 === 9) await leVW(G_TEMP);
+        if (i % 4 === 1) await leVW(CARGA[(i - 1) / 4 % 4]); if (i % 12 === 3) { await leVW(['13F2', '13F5', '13F3']); await leVW(['13F4', '14CB', '1219']); } if (i % 6 === 2) await leVW(['136E', '1373']); if (i % 12 === 9) await leVW(G_TEMP);
         if (i % 24 === 5) for (const g of G_PI) await leVW(g); if (i % 24 === 17) for (const g of G_FC) await leVW(g);
         if (cils.length && i % 3 === 1) await leIgnicao(cils[(i - 1) / 3 % cils.length]);
         if (i % 12 === 0) await le(LENTO); else if (i % 12 === 6) { await le(LENTO2); const m = (await cmd('ATRV')).match(/\d+\.\d+/); if (m) poe('bat', +m[0]); }
         if (querFalhas) { querFalhas = false; await falhas(); }
         if (querMod) { querMod = false; await leModulos(); }
-        await atende(); await mapeia();
+        if (i % 2) await estuda(); await atende(); await mapeia();
       }
       // Relê os códigos quando a contagem do carro muda e, por garantia, de vez em quando.
       if (val.nf !== undefined && val.nf !== nfAnt) { if (nfAnt !== null) querFalhas = true; nfAnt = val.nf; }
@@ -298,6 +300,21 @@ async function atende() {
   const l = pedido.c.split(' '), o = pedido.o ??= {};
   for (let q = 0; q < 4 && pedPos < l.length && on; q++, pedPos++) { try { o[l[pedPos]] = (await cru22(l[pedPos])) ?? '-'; } catch (e) { o[l[pedPos]] = e.message; } }
   if (pedPos >= l.length) { junta1('resp', { id: pedido.id, em: Date.now(), rpm: val.rpm, kmh: val.kmh, trilho: val.trilho, o }); pedido = null; pedPos = 0; }
+}
+// ===== Códigos em estudo: responderam no mapeamento, mas o nome falta ou não foi provado =====
+// Lê poucos por vez, com o pé leve, e mede com o que cada um anda junto. É assim que um código ganha nome.
+const ESTUDAR = ['1219', '1216', '1210', '159F', '11F0', '11DC', '10EC', '1139', '1474', '14F9', '121C', '16EC', '16ED', '16EE', '1717', '103F', '107A', '105C', '1145', '1199', '1270', '1295', '10D3', '10D6', '115C', '11C2', '11CA', '11E6', '11F1', '120B', '120D', '126F', '12A0', '12A1', '12A2', '12A4', '12B7', '12B8', '12C0', '12D0', '1307', '1317', '1428', '12E2', '12EC', '150C', '150D', '1578', '161E', '1708', '1709', '16AE', '16AF', '16B0', '16B1', '16B3'], REFS = ['rpm', 'map', 'kmh', 'altap', 'baixap', 'agua', 'ponto', 'lamb'];
+let estPos = 0, estMudo = {};
+function somaEstudo(c, b, x) {
+  const n = Math.min(2, b.length), v = n === 2 ? W(b) : A(b), s = v > 32767 ? v - 65536 : v, e = E.estudo[c] ??= { n: 0, min: s, max: s, r: {} };
+  e.n++; e.min = Math.min(e.min, s); e.max = Math.max(e.max, s);
+  for (const k of REFS) { const y = x[k]; if (y === undefined) continue; const q = e.r[k] ??= [0, 0, 0, 0, 0, 0]; q[0]++; const dx = s - q[1], dy = y - q[2]; q[1] += dx / q[0]; q[2] += dy / q[0]; q[3] += dx * (s - q[1]); q[4] += dy * (y - q[2]); q[5] += dx * (y - q[2]); }
+}
+// Com quem o código anda junto: de −1 a 1. Só fala a partir de 40 leituras.
+const parecido = e => Object.entries(e.r).filter(([, q]) => q[0] >= 40 && q[3] > 0 && q[4] > 0).map(([k, q]) => [k, q[5] / Math.sqrt(q[3] * q[4])]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+async function estuda() {
+  const l = ESTUDAR.filter(c => !(estMudo[c] >= 3)); if (!l.length || !(fresco('rpm') > 400)) return; const c = l[estPos++ % l.length], h = await cru22(c); if (h === null) { estMudo[c] = (estMudo[c] ?? 0) + 1; return; }
+  somaEstudo(c, h.match(/../g).map(x => parseInt(x, 16)), agora()); if (estPos % 60 === 0) guarda('estudo', JSON.stringify(E.estudo));
 }
 // ===== Ligar, cair, voltar =====
 function limpa() { on = false; E.ligado = false; E.lendo = ''; E.perigo = null; fechaAm(); if (wait) { clearTimeout(wait.t); wait.no(Error('Conexão caiu')); wait = null; } for (const k in val) { delete val[k]; delete visto[k]; } hist = []; px = null; cgIni = null; guarda('parecer', JSON.stringify(E.parecer)); guarda('parecerEm', E.parecerEm); }
