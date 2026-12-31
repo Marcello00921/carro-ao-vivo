@@ -1,5 +1,5 @@
 'use strict';
-const VERSAO = 13;
+const VERSAO = 14;
 const $ = id => document.getElementById(id);
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
@@ -76,7 +76,7 @@ const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do mód
 const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A|1902(0D|FF)|ATSH7[0-4E][0-9A-F]|ATSH767|ATCRA7[0-9A-F]{2}|ATFCSH7[0-9A-F]{2}|ATFCSD300000|ATFCSM[01]|ATAR)$/;
 const SIGNIF = { P0300: 'falha de ignição em vários cilindros', P0301: 'falha de ignição no cilindro 1', P0302: 'falha de ignição no cilindro 2', P0303: 'falha de ignição no cilindro 3', P0304: 'falha de ignição no cilindro 4', P0087: 'pressão de combustível baixa', P0088: 'pressão de combustível alta', P0171: 'mistura pobre', P0172: 'mistura rica', P0234: 'pressão do turbo acima do pedido', P0299: 'pressão do turbo abaixo do pedido', P0568: 'sinal do botão do piloto automático', P1647: 'codificação do piloto automático não bate entre os módulos', P190D: 'bomba de água do intercooler', P0444: 'circuito da válvula de purga aberto', P0420: 'catalisador com baixa eficiência' };
 
-let juntaVW = true, erroVW = 0, mapa = null, querMapa = false, dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], info = null, cils = [], mfAnt = {}, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
+let juntaVW = true, erroVW = 0, mapa = null, dev, wr, buf = '', wait = null, on = false, closing = false, sup = new Set(), lines = [], tries = 0, faults = false, junta = true, erroJunta = 0, dids = [], info = null, cils = [], mfAnt = {}, novo = '', novoEm = 0, nfAnt = null, curto = false, erroCurto = 0;
 const val = {}; let am = [];
 
 const log = s => { lines.push(new Date().toLocaleTimeString('pt-BR') + ' ' + s); if (lines.length > 400) lines.splice(0, 100); if (!on || lines.length % 20 === 0) $('log').textContent = lines.slice(-120).join('\n'); };
@@ -239,16 +239,28 @@ async function leVW(l) {
   for (const c of l) { const b = bytes(await cmd('22' + c)); if (b && b[0] === 0x62 && hx(b[1]) + hx(b[2]) === c && b.length >= 3 + DID[c][5]) poe(c, b.slice(3, 3 + DID[c][5])); }
 }
 const G_COMB = ['11D7', '293B', '11C8', '2025', '1AB8', '11CE', '2932'], G_DET = ['13F2', '13F5'], G_DET2 = ['13F3', '13F4'], G_TURBO = ['11DD', '1219', '11A4', '2028'], G_TEMP = ['1282', '128A', '11BD'], G_CAM = ['136E', '1373'], G_PRE = [['1722', '1725'], ['1723', '1724']], G_FC = [['171A', '171D'], ['171B', '171C']];
-// Pergunta toda a lista com o carro parado e o motor ligado. Para sozinho se o carro andar.
+// Mapeia o módulo sozinho, aos poucos: primeiro os códigos conhecidos, depois as faixas vizinhas. Só leitura.
+// Com o pé embaixo ele espera, para não atrasar a medição da puxada. Guarda onde parou.
+const FAIXAS = [[0x1000, 0x17FF], [0x1A00, 0x1AFF], [0x2000, 0x20FF], [0x2900, 0x29FF], [0x3900, 0x39FF]];
+const FILA = (() => { const v = new Set([...MAPA, '111A', '11BF', '121E', '406B', '4E4B']); for (const [a, b] of FAIXAS) for (let n = a; n <= b; n++) v.add(hx(n >> 8) + hx(n & 255)); return [...v]; })();
+let mapPos = 0, mapSalvo = 0, mapO = {}, partes = [], pedido = null, pedPos = 0, resp = null, pedUlt = 0;
+async function cru22(c) { const b = bytes(await cmd('22' + c)); return b && b[0] === 0x62 && hx(b[1]) + hx(b[2]) === c ? b.slice(3, 23).map(hx).join('') : null; }
+function fechaParte() { partes.push({ em: Date.now(), versao: VERSAO, de: mapSalvo, ate: mapPos, fim: mapPos >= FILA.length, o: mapO }); mapO = {}; mapSalvo = mapPos; }
 async function mapeia() {
-  const o = {}; let n = 0;
-  for (const c of MAPA) {
-    if (!on) return;
-    if (n++ % 25 === 0) { await le(['0D']); st('Mapeando o módulo: ' + Math.round(n / MAPA.length * 100) + '%', 'ok'); if (val.kmh > 0) { fala('Mapeamento parado: o carro andou.'); st('Ao vivo', 'ok'); return; } }
-    try { const b = bytes(await cmd('22' + c)); if (b && b[0] === 0x62) o[c] = b.slice(3, 19).map(hx).join(''); } catch { /* sem resposta */ }
-  }
-  mapa = { em: Date.now(), versao: VERSAO, n: Object.keys(o).length, o }; guarda('mapa', JSON.stringify(mapa)); st('Ao vivo', 'ok');
-  fala('Mapeamento pronto. ' + mapa.n + ' códigos responderam.');
+  if (!cfg || !manda || mapPos >= FILA.length || val.borb > 60 || val.map > 130 || partes.length > 3) return;
+  const n = val.kmh === 0 ? 10 : 3;
+  for (let q = 0; q < n && mapPos < FILA.length && on; q++) { const c = FILA[mapPos]; let v = null; try { v = await cru22(c); } catch (e) { if (!on) return; } mapPos++; if (v !== null) mapO[c] = v; }
+  if (Object.keys(mapO).length >= 120 || mapPos >= FILA.length || mapPos - mapSalvo >= 400) fechaParte();
+  if ($('mapear')) $('mapear').textContent = mapPos >= FILA.length ? 'Módulo mapeado' : 'Mapeando sozinho: ' + Math.floor(mapPos / FILA.length * 100) + '%';
+}
+// Pedidos do Claude: ele manda códigos de leitura, a página pergunta ao carro e devolve. Nada além de leitura passa.
+async function atende() {
+  if (!pedido || resp) return;
+  if (pedido.c === 'MODULOS') { if (val.kmh !== 0) return; const id = pedido.id; pedido = null; await leModulos(); resp = { id, o: { modulos: modulos ? 'lido' : 'falhou' } }; return; }
+  if (val.borb > 60 || val.map > 130) return;
+  const l = pedido.c.split(' '), o = pedido.o ??= {};
+  for (let q = 0; q < 6 && pedPos < l.length && on; q++, pedPos++) { try { o[l[pedPos]] = (await cru22(l[pedPos])) ?? '-'; } catch (e) { o[l[pedPos]] = e.message; } }
+  if (pedPos >= l.length) { resp = { id: pedido.id, em: Date.now(), rpm: val.rpm, kmh: val.kmh, trilho: val.trilho, o }; pedido = null; pedPos = 0; }
 }
 // Avisos na hora. Limites conservadores nossos, não do preparador.
 const conta = {}; let mudo = 0;
@@ -412,8 +424,8 @@ function telas() {
   const p = novo('p', 'mods'); p.hidden = true; p.style.whiteSpace = 'pre-line'; $('dtc').after(p);
   const q = novo('button', 'modu'); q.textContent = 'Ler todos os módulos'; $('fa').before(q);
   q.onclick = () => { if (!on) return st('Conecte primeiro', 'er'); if (val.kmh > 0) return fala('Só com o carro parado.'); querMod = true; };
-  const m = novo('button', 'mapear'); m.textContent = 'Mapear módulo'; $('cp').after(m);
-  m.onclick = () => { if (!on) return st('Conecte primeiro', 'er'); if (val.kmh > 0 || !(val.rpm > 400)) return fala('Só com o carro parado e o motor ligado.'); querMapa = true; };
+  const m = novo('button', 'mapear'); m.textContent = 'Mapeia sozinho'; $('cp').after(m);
+  m.disabled = true;
 }
 const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'pedal', 'cat', 'altap', 'baixad', 'baixap', 'bduty', 'kn1', 'kn2', 'kn3', 'kn4', 'mapp', 'wg', 'egt', 'came', 'camp'];
 const red = v => v === undefined ? null : Math.round(v * 100) / 100;
@@ -481,7 +493,7 @@ async function laco() {
       if (i % 12 === 9) await leVW(G_TEMP); if (i % 6 === 2) await leVW(G_CAM);
       if (i % 24 === 5) for (const g of G_PRE) await leVW(g); if (i % 24 === 17) for (const g of G_FC) await leVW(g);
       if (querMod) { querMod = false; await leModulos(); }
-      if (querMapa) { querMapa = false; await mapeia(); }
+      await atende(); await mapeia();
       if (cils.length && i % 3 === 1) await leIgnicao(cils[(i - 1) / 3 % cils.length]);
       if (i % 12 === 0) await le(LENTO); else if (i % 12 === 6) { await le(LENTO2); const m = (await cmd('ATRV')).match(/\d+\.\d+/); if (m) mostra('bat', +m[0], 1); }
       // Relê os códigos quando a contagem do carro muda e, por garantia, a cada minuto.
@@ -547,7 +559,7 @@ setInterval(async () => {
   if (codigos) d.falhas = codigos; if (vg) d.viagem = vg;
   if (puxada) d.puxada = puxada;
   d.dids = dids.join(' '); if (res.length) d.parecer = res;
-  const mp = mapa; if (mp) d.mapa = mp; const md = modulos; if (md) d.modulos = md;
+  mapa ??= partes.shift() ?? null; const mp = mapa; if (mp) d.mapa = mp; const rs = resp; if (rs) d.resp = rs; const md = modulos; if (md) d.modulos = md;
   // As amostras só saem da fila quando o servidor confirma: sem sinal, esperam (até ~1 min).
   const lote = mapa ? [] : am.slice(0, 150), ini = info;
   if (lote.length) { const us = COL.map((_, i) => i).filter(i => lote.some(x => x[i + 1] !== null)); d.am = { c: us.map(i => COL[i]), t0: lote[0][0], l: lote.map(x => [x[0] - lote[0][0], ...us.map(i => x[i + 1])]) }; }
@@ -556,12 +568,14 @@ setInterval(async () => {
   try {
     const r = await fetch(cfg.u + '/rest/v1/rpc/carro_envia', { method: 'POST', signal: ab.signal, headers: { apikey: cfg.k, 'Content-Type': 'application/json' }, body: JSON.stringify({ chave: cfg.c, dados: d }) });
     if (!r.ok) throw Error('servidor ' + r.status);
-    am = am.filter(x => !lote.includes(x)); if (puxada === d.puxada) puxada = null; if (md && modulos === md) modulos = null; if (mp && mapa === mp) { mapa = null; guarda('mapa', ''); } if (info === ini) info = null;
+    const p = (await r.json().catch(() => null))?.p;
+    am = am.filter(x => !lote.includes(x)); if (puxada === d.puxada) puxada = null; if (md && modulos === md) modulos = null; if (mp && mapa === mp) { mapa = null; guarda('mapPos', JSON.stringify([VERSAO, mp.ate])); } if (rs && resp === rs) resp = null; if (info === ini) info = null;
+    if (p && !pedido && !resp && p.id > pedUlt && /^(MODULOS|[0-9A-F]{4}( [0-9A-F]{4}){0,39})$/.test(p.c)) { pedido = { id: p.id, c: p.c }; pedPos = 0; pedUlt = p.id; }
     okEm = Date.now(); if (manda) pinta('Enviando ao vivo');
   } catch (e) { if (manda) pinta(Date.now() - okEm > 8000 ? 'Sem envio: ' + (e.name === 'AbortError' ? 'internet lenta' : e.message) : undefined); }
   clearTimeout(t); enviando = false;
 }, 1200);
-telas(); try { mapa = JSON.parse(guarda('mapa') || 'null'); } catch { /* nada guardado */ }
+telas(); try { const g = JSON.parse(guarda('mapPos') || 'null'); if (g && g[0] === VERSAO) mapPos = mapSalvo = g[1]; } catch { /* nada guardado */ }
 addEventListener('hashchange', leCfg); pinta(); leCfg();
 $('fa').onclick = () => { faults = true; $('fa').disabled = true; $('dtc').textContent = 'Lendo falhas…'; };
 $('cp').onclick = async () => { const t = lines.join('\n'); $('log').textContent = t; try { await navigator.clipboard.writeText(t); $('cp').textContent = 'Copiado'; } catch { document.querySelector('details').open = true; $('cp').textContent = 'Copie o texto abaixo'; } setTimeout(() => $('cp').textContent = 'Copiar diagnóstico', 2500); };
