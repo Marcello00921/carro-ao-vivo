@@ -1,6 +1,6 @@
 'use strict';
 // Conversa com o leitor, laço de leitura, memória das puxadas e viagens, e envio. A tela fica em tela.js.
-const VERSAO = 15.3;
+const VERSAO = 15.4;
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
 const SERV = [u16('18f0'), 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', u16('fff0'), u16('ffe0'), u16('ffe5'), '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
@@ -291,11 +291,18 @@ async function mapeia() {
   for (let q = 0; q < 8 && mapPos < FILA.length && on; q++) { const c = FILA[mapPos]; let v = null; try { v = await cru22(c); } catch { if (!on) return; } mapPos++; mapN++; if (v !== null) mapO[c] = v; }
   if (Object.keys(mapO).length >= 100 || mapN >= 300 || mapPos >= FILA.length) fechaParte();
 }
+// Identificação do programa do motor e uma prova: o módulo mostra a própria memória? Só leitura, na sessão comum, sem pedir senha.
+async function programa() {
+  const o = {}, pede = async c => { try { o[c] = (await cmd(c, 7000)).replace(/\s+/g, ' ').slice(0, 400); } catch (e) { o[c] = e.message; } };
+  for (const c of ['0904', '0906', '22F187', '22F189', '22F191', '22F197', '22F19E', '22F1A2', '22F1AA', '220405', '220407', '220408', '22F15B', '22F1DF', '23148002000010', '2314A002000010']) { if (!on) break; await pede(c); }
+  return o;
+}
 // Pedidos do Claude: ele manda códigos de leitura, a página pergunta ao carro e devolve. Nada além de leitura passa.
 let pedido = null, pedPos = 0, pedUlt = 0;
 async function atende() {
   if (!pedido) return;
   if (pedido.c === 'MODULOS') { if (!parado()) return; const id = pedido.id; pedido = null; await leModulos(); return junta1('resp', { id, o: { modulos: 'lido' } }); }
+  if (pedido.c === 'PROGRAMA') { if (!parado()) return; const id = pedido.id; pedido = null; return junta1('resp', { id, o: await programa() }); }
   if (pedido.c === 'BUSCA' || pedido.c[0] === '@') { if (!parado()) return; const p = pedido; pedido = null; let o; try { o = p.c === 'BUSCA' ? await busca() : await leDe(p.c); } catch (e) { o = { erro: e.message }; } return junta1('resp', { id: p.id, o }); }
   const l = pedido.c.split(' '), o = pedido.o ??= {};
   for (let q = 0; q < 4 && pedPos < l.length && on; q++, pedPos++) { try { o[l[pedPos]] = (await cru22(l[pedPos])) ?? '-'; } catch (e) { o[l[pedPos]] = e.message; } }
@@ -386,7 +393,7 @@ async function envia() {
     if (r.status === 400 || r.status === 413) { for (const x of leva) x.erros++; const f = leva.filter(x => x.erros > 3); if (f.length) { log('Envio recusado: ' + f.map(x => x.tipo).join(', ')); tira(f); } }
     if (!r.ok) throw Error(r.status === 401 || r.status === 403 ? 'chave recusada' : 'servidor ' + r.status);
     const j = await r.json().catch(() => null), p = j?.p; tira(leva); if (j?.v >= 2 && !pediuHist) { pediuHist = true; setTimeout(pedeHistorico, 1500); }
-    if (p && !pedido && p.id > pedUlt && /^(MODULOS|BUSCA|@7[0-9A-F]{2}( [0-9A-F]{4}){1,20}|[0-9A-F]{4}( [0-9A-F]{4}){0,39})$/.test(p.c)) { pedido = { id: p.id, c: p.c }; pedPos = 0; pedUlt = p.id; }
+    if (p && !pedido && p.id > pedUlt && /^(MODULOS|BUSCA|PROGRAMA|@7[0-9A-F]{2}( [0-9A-F]{4}){1,20}|[0-9A-F]{4}( [0-9A-F]{4}){0,39})$/.test(p.c)) { pedido = { id: p.id, c: p.c }; pedPos = 0; pedUlt = p.id; }
     okEm = Date.now(); E.envio = 'Enviando';
   } catch (e) { if (!/429/.test(e.message) && Date.now() - okEm > 8000) E.envio = 'Sem internet: guardando no celular'; if (/chave/.test(e.message)) E.envio = 'Link pessoal recusado'; }
   clearTimeout(t); enviando = false; E.fila = fila.length;

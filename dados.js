@@ -91,7 +91,7 @@ const RAPIDO = ['0C', '0B', '0D', '0E', '11', '23'], MEDIO = ['34', '24', '44', 
 const LENTO = ['05', '0F', '46', '07', '52', '33'], LENTO2 = ['01', '3C', '43', '5C', '04', '0A'];
 const IDENT = ['F187', 'F189', 'F19E', 'F197']; // peça, versão e nome do módulo do motor
 // Trava: só comandos de leitura e de configuração do próprio leitor saem daqui.
-const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A|1902(0D|FF)|ATSH7[0-9A-F]{2}|3E00|ATH1|ATCF700|ATCM700|ATST[0-9A-F]{2}|ATCRA7[0-9A-F]{2}|ATFCSH7[0-9A-F]{2}|ATFCSD300000|ATFCSM[01]|ATAR)$/;
+const PODE = /^(ATZ|ATI|ATE0|ATL0|ATS0|ATH0|ATAT1|ATSP0|ATDPN|ATRV|ATSH7E0|01([0-9A-F]{2}){1,6}[1-9A-F]?|22([0-9A-F]{4}){1,3}|06A[0-5]|03|07|0A|0904|0906|2314[0-9A-F]{8}10|1902(0D|FF)|ATSH7[0-9A-F]{2}|3E00|ATH1|ATCF700|ATCM700|ATST[0-9A-F]{2}|ATCRA7[0-9A-F]{2}|ATFCSH7[0-9A-F]{2}|ATFCSD300000|ATFCSM[01]|ATAR)$/;
 
 // Junta a resposta em bytes, com uma linha ou com vários quadros ("00E", "0:…", "1:…").
 function bytes(r) {
