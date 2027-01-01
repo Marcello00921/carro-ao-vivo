@@ -31,11 +31,11 @@ function misturaQueCabe(l) {
 // O que dá para conferir antes de andar forte numa mistura. Cada item com o número que o sustenta.
 function confere(l, v, piIni) {
   const u = l.filter(p => p.vale).at(-1); if (!u) return [];
-  const dia = l.filter(p => p.vale && p.em > u.em - 3600000), raz = Math.min(...dia.map(p => p.razao ?? 1)), pob = Math.max(...dia.map(p => p.pobre ?? 0)), mf = dia.reduce((s, p) => s + (p.mf ?? []).reduce((a, b) => a + b, 0), 0), ar = Math.max(...dia.map(p => p.ar ?? 0)), pi = piIni && [1, 2, 3, 4].every(n => v['pi' + n] !== undefined) ? [1, 2, 3, 4].reduce((s, n) => s + v['pi' + n], 0) - piIni.reduce((a, b) => a + b, 0) : null;
+  const dia = l.filter(p => p.vale && p.em > u.em - 3600000), raz = Math.min(...dia.map(p => p.razao ?? 1)), pob = Math.max(...dia.map(p => p.pobre ?? 0)), sep = dia.every(p => p.mfPe), mf = dia.reduce((s, p) => s + ((sep ? p.mfPe : p.mf) ?? []).reduce((a, b) => a + b, 0), 0), ar = Math.max(...dia.map(p => p.ar ?? 0)), pi = piIni && [1, 2, 3, 4].every(n => v['pi' + n] !== undefined) ? [1, 2, 3, 4].reduce((s, n) => s + v['pi' + n], 0) - piIni.reduce((a, b) => a + b, 0) : null;
   return [
     { t: 'Pressão da alta', n: raz >= ALVO ? 0 : 2, s: `${pct(raz)} do pedido na pior puxada. Precisa de 94%` },
     { t: 'Mistura real', n: pob <= .03 ? 0 : pob <= .06 ? 1 : 2, s: `${N2(pob)} λ acima da pedida` },
-    { t: 'Falhas nas puxadas', n: mf === 0 ? 0 : mf <= 2 ? 1 : 2, s: mf === 0 ? 'Nenhuma' : `${mf} em ${dia.length} ${dia.length > 1 ? 'puxadas' : 'puxada'}` },
+    { t: 'Falhas com o pé embaixo', n: mf === 0 ? 0 : !sep || mf <= 2 ? 1 : 2, s: mf === 0 ? 'Nenhuma' : !sep ? `${mf}, sem separar do pops and bangs. Repita a puxada` : `${mf} em ${dia.length} ${dia.length > 1 ? 'puxadas' : 'puxada'}` },
     { t: 'Ar na admissão', n: ar <= 60 ? 0 : 1, s: `${R(ar)}° no mais quente` },
     { t: 'Pré-ignição', n: pi === null ? -1 : pi > 0 ? 2 : 0, s: pi === null ? 'Ainda não lida hoje' : pi > 0 ? `${pi} nesta viagem` : 'Nenhuma nesta viagem' },
     { t: 'Detonação', n: -1, s: 'A página ainda não consegue ver neste carro' },

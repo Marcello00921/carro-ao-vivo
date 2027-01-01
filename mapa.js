@@ -1,21 +1,21 @@
 'use strict';
 // O mapa remontado por fora: o que o módulo usou e pediu em cada giro e carga, por mistura. Só observa; não lê o arquivo nem grava.
-const CARGAS = [30, 60, 90, 120, 150, 180, 210], GIROS = [1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500], ROTC = ['−0,5', '−0,2', '0,1', '0,4', '0,7', '1,0', '1,3+'], BASTA = 5;
+const CARGAS = [30, 60, 90, 120, 150, 180, 210], GIROS = [1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500], ROTC = ['−0,5', '−0,2', '0,1', '0,4', '0,7', '1,0', '1,3+'], BASTA = 5;
 const CAMPOS = [{ k: 'ponto', nome: 'Ponto', un: 'graus, o que foi usado', q: 1, t: 1 }, { k: 'mapp', nome: 'Turbo', un: 'bar, o que o mapa pede', q: 2, t: .05, f: v => (v - 94) / 100 }, { k: 'lamb', nome: 'Mistura', un: 'λ, o que o mapa pede', q: 2, t: .02 }, { k: 'altap', nome: 'Alta', un: 'bar, o que o mapa pede', q: 0, t: 5 }, { k: 'baixap', nome: 'Baixa', un: 'bar, o que o mapa pede', q: 1, t: .2 }];
 // Base medida em 31/12 e 01/01 com 92% de etanol: [giro, carga, leituras, ponto, turbo, mistura, alta, baixa].
-const BASE92 = [[1000,1,181,-1,-.53,1,91,3.4],[1000,2,43,13.5,-.1,1,115,3.4],[1000,3,10,14,.07,1,138,3.4],[1500,1,412,9.5,-.54,1,110,3.4],[1500,2,523,21.5,-.15,1,132,3.4],[1500,3,233,14,.2,1,172,3.4],[1500,4,59,11,.87,1,189,3.4],[2000,1,58,20,-.48,1,144,3.4],[2000,2,169,19.5,-.14,1,170,3.4],[2000,3,389,15,.13,1,200,3.4],[2000,4,142,12.5,.6,1,205,3.4],[2000,5,40,10.5,.9,1,207,3.4],[2000,6,6,7,.97,.98,210,3.4],[2500,2,7,15.5,-.12,1,193,3.4],[2500,3,63,14,.13,1,205,3.4],[2500,4,119,14,.41,1,206,3.4],[2500,5,41,12.5,.71,1,216,3.4],[2500,6,28,9.3,.95,.93,224,3.4],[2500,7,3,4.5,1.26,.95,233,3.4],[3000,3,4,12.5,.21,1,201,3.6],[3000,4,13,12.5,.41,1,213,3.5],[3000,5,23,12,.71,1,228,3.4],[3000,6,13,10.5,.91,.95,238,3.4],[3000,7,9,5,1.33,.86,240,3.4],[3500,7,13,5,1.41,.83,246,3.5],[4000,6,5,11,1.06,.85,247,3.6],[4000,7,10,6.5,1.41,.82,247,3.7],[4500,7,14,6,1.35,.81,247,3.9],[5000,7,14,9,1.26,.82,248,4.1],[5500,7,3,6.5,1.33,.82,248,4]];
+const BASE92 = [[1500,1,284,18,-.47,1,112,3.4],[1500,2,508,21.5,-.15,1,132,3.4],[1500,3,228,14,.2,1,172,3.4],[1500,4,59,11,.87,1,189,3.4],[2000,1,52,21,-.48,1,143,3.4],[2000,2,162,20,-.13,1,170,3.4],[2000,3,372,15,.13,1,200,3.4],[2000,4,140,12.5,.6,1,205,3.4],[2000,5,39,10.5,.9,1,207,3.4],[2000,6,6,7,.97,.98,210,3.4],[2500,2,5,17,-.13,1,193,3.4],[2500,3,56,14,.15,1,205,3.4],[2500,4,109,14,.41,1,206,3.4],[2500,5,39,12.5,.71,1,216,3.4],[2500,6,28,9.3,.95,.93,224,3.4],[2500,7,3,4.5,1.26,.95,233,3.4],[3000,3,3,12.5,.21,1,201,3.6],[3000,4,7,12.5,.47,1,216,3.5],[3000,5,22,12,.73,1,228,3.4],[3000,6,13,10.5,.91,.95,238,3.4],[3000,7,9,5,1.33,.86,240,3.4],[3500,7,13,5,1.41,.83,246,3.5],[4000,6,5,11,1.06,.85,247,3.6],[4000,7,10,6.5,1.41,.82,247,3.7],[4500,7,14,6,1.35,.81,247,3.9],[5000,7,14,9,1.26,.82,248,4.1],[5500,7,3,6.5,1.33,.82,248,4]];
 const faixaCarga = m => { let k = 0; while (k < CARGAS.length && m >= CARGAS[k]) k++; return k; };
 // Cada casa guarda até 41 valores por campo e mostra o do meio: troca de marcha e susto não entortam o número.
 function comBase() { const g = {}; for (const [r, c, n, ...v] of BASE92) g[r + '_' + c] = { n, v: v.map((x, i) => [i === 1 ? x * 100 + 94 : x]) }; return { 92: g }; }
 let mapaG = null, mapaAnt = null, mapaSalvo = 0;
-const mapaDados = () => mapaG ??= (x => x && x.v === 1 ? x.g : comBase())(lembra('mapaG', null));
+const mapaDados = () => mapaG ??= (x => x && x.v === 2 ? x.g : comBase())(lembra('mapaG', null));
 function somaMapa(x) {
-  const a = mapaAnt; mapaAnt = x; if (!a || x.ms - a.ms > 1500 || !(x.rpm >= 1000) || x.rpm >= 5750 || !(x.map >= 30)) return false;
-  // Só vale com giro e carga firmes, e com a mistura já lida.
+  const a = mapaAnt; mapaAnt = x; if (!a || x.ms - a.ms > 1500 || !(x.rpm >= 1250) || !(x.ponto >= 3) || x.rpm >= 5750 || !(x.map >= 30)) return false;
+  // Ponto abaixo de 3 graus é pops and bangs, troca de marcha ou marcha lenta: fica de fora. Só vale com giro e carga firmes, e com a mistura já lida.
   if (Math.abs(x.rpm - a.rpm) >= 200 || Math.abs(x.map - a.map) >= 20) return false; const e = fresco('eta', 60000); if (e === undefined) return false;
   const g = mapaDados(), es = Object.keys(g).map(Number), m = es.find(y => Math.abs(y - e) <= 2) ?? Math.round(e), q = g[m] ??= {}, id = Math.round(x.rpm / 500) * 500 + '_' + faixaCarga(x.map), c = q[id] ??= { n: 0, v: CAMPOS.map(() => []) };
   c.n++; CAMPOS.forEach((f, i) => { const v = x[f.k]; if (v === undefined || v === null) return; c.v[i].push(Math.round(v * 100) / 100); if (c.v[i].length > 41) c.v[i].shift(); });
-  if (x.ms - mapaSalvo > 20000) { mapaSalvo = x.ms; guarda('mapaG', JSON.stringify({ v: 1, g })); } return true;
+  if (x.ms - mapaSalvo > 20000) { mapaSalvo = x.ms; guarda('mapaG', JSON.stringify({ v: 2, g })); } return true;
 }
 const valorCasa = (c, i) => { const v = c ? meio(c.v[i]) : null; return v === null || v === undefined ? null : (CAMPOS[i].f ? CAMPOS[i].f(v) : v); };
 // O que falta, da carga leve para a pesada. Turbo cheio em giro baixo força o motor e nunca é pedido. Acima de 3.500 giros não se pede nada: é lá que falta combustível.

@@ -1,6 +1,6 @@
 'use strict';
 // Conversa com o leitor, laço de leitura, memória das puxadas e viagens, e envio. A tela fica em tela.js.
-const VERSAO = 15.5;
+const VERSAO = 15.6;
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
 const SERV = [u16('18f0'), 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', u16('fff0'), u16('ffe0'), u16('ffe5'), '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
@@ -155,12 +155,14 @@ async function leIgnicao(n) {
   const v = ignicao(await cmd('06A' + (n + 1), 5000), n); if (v === null) return 0;
   const d = v > mfAnt[n] ? v - mfAnt[n] : 0; mfAnt[n] = v; poe('mf' + n, v);
   if (d) { mfSes[n - 1] += d; mfTotal[n - 1] += d; guarda('mfTotal', JSON.stringify(mfTotal)); if (vg) vg.mf[n - 1] += d; }
+  // Na puxada, a primeira leitura de cada cilindro só marca o ponto de partida. O resto falhou mesmo com o pé embaixo.
+  if (px && ultForte) { if (pxLido[n]) pxPe[n - 1] += d; else pxLido[n] = true; }
   return d;
 }
 // ===== Amostras, puxadas e viagens =====
 const COL = ['rpm', 'kmh', 'map', 'borb', 'carga', 'ponto', 'lamr', 'lamb', 'trilho', 'ecu', 'stft', 'pedal', 'cat', 'altap', 'baixad', 'baixap', 'bduty', 'kn1', 'kn2', 'kn3', 'kn4', 'mapp', 'altae', 'altaf', 'tinj', 'kr1', 'kr2', 'kr3', 'kr4', 'kv1', 'kv2', 'kv3', 'kv4', 'marcha', 'egt', 'came', 'camp'];
 const red = v => v === undefined || v === null ? null : Math.round(v * 100) / 100;
-let hist = [], cgIni = null, px = null, pxMf = null, vg = null, am = [];
+let hist = [], cgIni = null, px = null, pxMf = null, pxPe = [0, 0, 0, 0], pxLido = {}, ultForte = false, vg = null, am = [];
 function anota() {
   const ms = Date.now(), x = { ms }; for (const k of [...COL, 'ltft', 'agua']) { const v = fresco(k, DEVAGAR.includes(k) ? 60000 : 2500); if (v !== undefined) x[k] = v; }
   const f = forteEm(x); cgIni = f ? cgIni ?? ms : null; x.cg = f ? ms - cgIni : -1;
@@ -169,13 +171,15 @@ function anota() {
   return x;
 }
 async function puxada(x) {
-  if (forteEm(x)) { if (!px) { px = []; pxMf = [...mfSes]; } px.push(x); return; }
+  ultForte = forteEm(x);
+  if (ultForte) { if (!px) { px = []; pxMf = [...mfSes]; pxPe = [0, 0, 0, 0]; pxLido = {}; } px.push(x); return; }
   // Uma troca de marcha derruba a pressão por um instante: só fecha depois de 1,2 s sem carga.
   if (!px || x.ms - px.at(-1).ms < 1200) return;
   const l = px; px = null; if (l.length < 6 || l.at(-1).ms - l[0].ms < 1500) return;
   // Conta desde o começo: a falha pode ter sido lida antes de a puxada fechar.
   for (const n of cils) await leIgnicao(n).catch(() => 0); const mf = mfSes.map((y, i) => y - pxMf[i]);
   const v = agora(), o = resumePuxada(l, { eta: v.eta ?? null, ar: v.ar ?? null, agua: v.agua ?? null, mf: cils.length ? mf : null });
+  if (cils.length && cils.every(n => pxLido[n])) o.mfPe = [...pxPe];
   if (!vivo.kn) o.kn = null; const c = COL.filter(k => l.some(y => y[k] !== undefined));
   const passo = Math.ceil(l.length / 150); o.c = ['ms', ...c]; o.l = l.filter((_, i) => i % passo === 0).map(y => [y.ms - l[0].ms, ...c.map(k => red(y[k]))]); o.v = VERSAO;
   E.puxadas.push(o); E.puxadas.sort((a, b) => a.em - b.em); await cofre.poe('puxadas', o.em, o); junta1('puxada', o); if (vg) { vg.puxadas++; vg.pior = Math.max(vg.pior ?? -1, o.nivel); } muda();
@@ -216,7 +220,7 @@ async function laco() {
       const quente = forteEm({ borb: val.borb, map: val.map });
       await le(RAPIDO); await le(quente ? MEDIO.filter(p => p !== '49') : MEDIO);
       if (quente) { // Com o pé embaixo só entram combustível, ignição e turbo.
-        await leVW(['11D7', '11CE', '11A4']); if (i % 2) await leVW(['11C8', '2025', '1AB8']); await leVW(CARGA[i % 4]);
+        await leVW(['11D7', '11CE', '11A4']); if (i % 2) await leVW(['11C8', '2025', '1AB8']); await leVW(CARGA[i % 4]); await le(['0D', '11']); if (cils.length && forteEm({ borb: val.borb, map: val.map })) await leIgnicao(cils[i % cils.length]);
       } else {
         if (i % 2 === 0) await leVW(['11D7', '11CE', '11A4']); else await leVW(['11DD', '11C8', '2025', '1AB8']);
         if (i % 4 === 1) await leVW(CARGA[(i - 1) / 4 % 4]); if (i % 12 === 3) { await leVW(['13F2', '13F5', '13F3']); await leVW(['13F4', '14CB', '1219']); } if (i % 6 === 2) await leVW(['136E', '1373']); if (i % 12 === 9) await leVW(G_TEMP); if (i % 24 === 15) await leVW(['14B4']);
