@@ -1,6 +1,6 @@
 'use strict';
 // Conversa com o leitor, laço de leitura, memória das puxadas e viagens, e envio. A tela fica em tela.js.
-const VERSAO = 15.4;
+const VERSAO = 15.5;
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
 const SERV = [u16('18f0'), 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', u16('fff0'), u16('ffe0'), u16('ffe5'), '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
@@ -231,7 +231,7 @@ async function laco() {
       if (val.nf !== undefined && val.nf !== nfAnt) { if (nfAnt !== null) querFalhas = true; nfAnt = val.nf; }
       if (i && i % 400 === 0) querFalhas = true;
       i++; err = 0; if (!on) return;
-      const x = anota(); viagem(x); await puxada(x); pensa(x);
+      const x = anota(); somaMapa(x); viagem(x); await puxada(x); pensa(x);
     } catch (e) {
       if (!on) return; log('Erro: ' + e.message); await pausa(300);
       if (++err > 4) { on = false; try { dev.gatt.disconnect(); } catch { /* já caiu */ } return; }
