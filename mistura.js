@@ -42,6 +42,30 @@ function confere(l, v, piIni) {
     { t: 'Mapa nessa mistura', n: -1, s: 'Só o preparador confirma' },
   ];
 }
+// O mapa visto por fora: o que ele pede em cada giro com uma mistura e com a outra. Mostra se ele recua quando o etanol cai.
+function mapaPorFora(l) {
+  const u = l.filter(p => p.eta && p.c && p.l); if (!u.length) return null; const alto = Math.max(...u.map(p => p.eta)), nova = u.at(-1).eta, tem2 = alto - nova >= 4;
+  const junta = eta => { const o = {}; let kr = 0; for (const p of u) { if (Math.abs(p.eta - eta) > 2) continue; const i = k => p.c.indexOf(k), [r, m, mp, pt, la] = ['rpm', 'map', 'mapp', 'ponto', 'lamb'].map(i), ks = ['kr1', 'kr2', 'kr3', 'kr4'].map(i).filter(x => x >= 0);
+    for (const x of p.l) { if (ks.some(k => x[k] < 0)) kr++; if (!(x[m] >= 195) || !(x[mp] >= 200) || x[r] < 2250) continue; const g = Math.round(x[r] / 500) * 500, q = o[g] ??= { t: [], p: [], l: [] }; q.t.push((x[mp] - 94) / 100); if (x[pt] !== null) q.p.push(x[pt]); if (x[la] !== null) q.l.push(x[la]); } }
+    return { eta, kr, g: Object.fromEntries(Object.entries(o).map(([g, q]) => [g, { t: meio(q.t), p: meio(q.p), l: meio(q.l), n: q.t.length }])) }; };
+  const a = junta(alto), b = tem2 ? junta(nova) : null, com = b ? Object.keys(a.g).filter(g => b.g[g] && a.g[g].n >= 2 && b.g[g].n >= 2) : [], dif = k => meio(com.map(g => b.g[g][k] - a.g[g][k]).filter(Number.isFinite));
+  return { a, b, com, dp: com.length >= 2 ? dif('p') : null, dt: com.length >= 2 ? dif('t') : null };
+}
+function vereditoMapa(c) {
+  if (!c) return { n: -1, t: 'Sem puxada gravada', s: 'Faça uma puxada curta para começar.' };
+  if ((c.b ?? c.a).kr) return { n: 2, t: 'Possível detonação', s: 'Um dos valores de atraso do ponto saiu do zero. Não acelere forte nessa mistura. Ainda falta provar o que esse código é.' };
+  if (!c.b) return { n: -1, t: `Só há medida com ${R(c.a.eta)}%`, s: 'Mude a mistura e repita a mesma puxada para ver se o mapa muda.' };
+  if (c.dp === null || c.dt === null) return { n: -1, t: 'Falta puxada igual', s: 'As duas misturas precisam passar pelos mesmos giros com o pé embaixo.' };
+  const x = `Com ${R(c.b.eta)}%, o ponto mudou ${c.dp > 0 ? '+' : ''}${N1(c.dp).replace('-', '−')}° e o turbo pedido ${c.dt > 0 ? '+' : ''}${N2(c.dt).replace('-', '−')} bar.`;
+  if (c.dp > 1) return { n: 2, t: 'O ponto avançou com menos etanol', s: x + ' É o contrário do esperado. Não acelere forte.' };
+  if (c.dp <= -1 || c.dt <= -.05) return { n: 0, t: 'O mapa recuou com menos etanol', s: x + ' É sinal de que ele leva a mistura em conta. Ar mais quente também faz recuar.' };
+  return { n: 1, t: 'O mapa pediu quase igual', s: x + ' Quem protege é só o sensor de detonação. Sem pé cheio nessa mistura.' };
+}
+function quadroMapa(l) {
+  const c = mapaPorFora(l), v = vereditoMapa(c), f = (o, k, q) => o?.[k] === undefined || o[k] === null ? '–' : q(o[k]).replace('-', '−'), gs = c ? [...new Set([...Object.keys(c.a.g), ...Object.keys(c.b?.g ?? {})])].map(Number).sort((a, b) => a - b) : [];
+  const col = (c?.b ? [c.a, c.b] : c ? [c.a] : []), cor = ['#6cc8ff', '#ff9d5c'];
+  return [el('h3', {}, 'O que o mapa pede'), el('div', { class: 'faixa n' + v.n }, el('b', {}, v.t), el('span', {}, v.s)), gs.length ? el('div', { class: 'quadro', style: 'margin-top:8px' }, ...[['Turbo pedido, bar', 't', N1], ['Ponto usado, graus', 'p', N1], ['Mistura pedida, λ', 'l', N2]].map(([nome, k, q]) => el('table', { style: 'margin-bottom:10px' }, el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, nome), col.map((x, i) => el('th', { scope: 'col', style: `color:${cor[i]}` }, R(x.eta) + '%')))), el('tbody', {}, gs.map(g => el('tr', {}, el('th', { scope: 'row' }, MIL(g)), col.map(x => el('td', {}, f(x.g[g], k, q))))))))) : null];
+}
 let alvoE = .85, chaveMx = null;
 function pintaMistura() {
   const r = document.getElementById('mx'); if (!r) return; const v = E.ligado ? agora() : {};
@@ -56,7 +80,7 @@ function pintaMistura() {
   const linhas = alvoE >= e0 ? [['Gasolina', 'Nada: já está abaixo disso']] : [['Gasolina premium', `${N1(gl)} L` + (tem === undefined ? ' a cada 10 L' : '')], ['Ou gasolina comum', `${N1(gc)} L` + (tem === undefined ? ' a cada 10 L' : '')], tem === undefined ? null : ['Tanque agora', `${R(tem)} L` + (v.litros === undefined ? ', última leitura' : '')], tem !== undefined && tem + gc > TANQUE ? ['Atenção', 'Não cabe no tanque. Gaste um pouco antes'] : null, ['O motor passa a pedir', `${N1(menosVolume(e0, alvoE) * 100)}% menos volume`],
     c ? ['A bomba dá conta?', cabe >= 1 ? 'Sim, pela conta' : `Ainda não: faltam ${N1((1 - cabe) * 100)}%`] : null, c && cabe < 1 ? ['Ou turbo máximo acima de 4.000', `${N1(c.turbo(alvoE))} bar, no mapa`] : null].filter(Boolean);
   filhos.push(el('div', { class: 'quadro' }, el('table', {}, el('tbody', {}, linhas.map(([a, b]) => el('tr', {}, el('th', { scope: 'row' }, a), el('td', { style: 'font-weight:700' }, b)))))), el('p', { class: 'nota' }, 'Conta com premium de 25% e comum de 32% de etanol. Prefira a premium. Ande leve até o número de etanol parar de mudar.'));
-  const ruim = lc.some(x => x.n === 2); filhos.push(el('h3', {}, 'Pode andar forte?'), el('div', { class: 'faixa n' + (ruim ? 2 : 1) }, el('b', {}, !lc.length ? 'Ainda sem medida' : ruim ? 'Não, do jeito que está' : 'Não dá para garantir'), el('span', {}, ruim ? 'Os itens em vermelho precisam sumir antes.' : 'Sem ver detonação, a página não diz que é seguro.')), ...lc.map(x => el('section', { class: 'card n' + x.n }, el('div', { class: 'linha' }, selo(el('span', { class: 'sel' }), x.n), el('span', {}, el('strong', {}, x.t), el('em', {}, x.s)), el('span')))), el('h3', {}, 'Medidas'));
-  r.replaceChildren(...filhos);
+  const ruim = lc.some(x => x.n === 2); filhos.push(el('h3', {}, 'Pode andar forte?'), el('div', { class: 'faixa n' + (ruim ? 2 : 1) }, el('b', {}, !lc.length ? 'Ainda sem medida' : ruim ? 'Não, do jeito que está' : 'Não dá para garantir'), el('span', {}, ruim ? 'Os itens em vermelho precisam sumir antes.' : 'Sem ver detonação, a página não diz que é seguro.')), ...lc.map(x => el('section', { class: 'card n' + x.n }, el('div', { class: 'linha' }, selo(el('span', { class: 'sel' }), x.n), el('span', {}, el('strong', {}, x.t), el('em', {}, x.s)), el('span')))), ...quadroMapa(E.puxadas), el('h3', {}, 'Medidas'));
+  r.replaceChildren(...filhos.filter(Boolean));
 }
-if (typeof module !== 'undefined') module.exports = { arPorLitro, menosVolume, litrosGasolina, misturaQueCabe, pontosBomba };
+if (typeof module !== 'undefined') module.exports = { arPorLitro, menosVolume, litrosGasolina, misturaQueCabe, pontosBomba, mapaPorFora, vereditoMapa };

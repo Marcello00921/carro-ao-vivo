@@ -17,7 +17,14 @@ const juntos = fs.readFileSync(path.join(__dirname, '../carrega.js'), 'utf8').ma
 { global.meio ??= a.meio; const M = require('../mistura.js'), q = [[4510, 229], [4600, 232], [4700, 228], [4800, 226], [4900, 222], [5000, 218], [5100, 216], [5200, 214]], faz = em => ({ em, vale: true, eta: 92, c: ['ms', 'rpm', 'map', 'lamr', 'trilho', 'altap'], l: q.map(([r, m], j) => [j * 300, r, m, .82, 250 * (1.9 - .0038 * m / .82), 250]) }), c = M.misturaQueCabe([faz(1), faz(2)]);
   ok('gasolina para baixar o etanol fecha a conta', Math.abs((29 * .92 + M.litrosGasolina(29, .92, .85) * .25) / (29 + M.litrosGasolina(29, .92, .85)) - .85) < 1e-9 && M.litrosGasolina(29, .85, .9) === 0);
   ok('acha a mistura que cabe', c && Math.abs((1.9 - .0038 * c.pico * M.arPorLitro(.92) / M.arPorLitro(c.e)) - .94) < .002, c?.e.toFixed(3));
-  ok('com uma puxada só não inventa', M.misturaQueCabe([faz(1)]) === null); }
+  ok('com uma puxada só não inventa', M.misturaQueCabe([faz(1)]) === null); 
+  const puxa = (em, eta, p, tb, kr = 0) => ({ em, eta, c: ['ms', 'rpm', 'map', 'mapp', 'ponto', 'lamb', 'kr1'], l: [2500, 2600, 3000, 3100, 3500, 3600].map((r, j) => [j, r, 225, tb, p, .85, kr]) }), vm = l => M.vereditoMapa(M.mapaPorFora(l));
+  Object.assign(global, { N1: x => x.toFixed(1), N2: x => x.toFixed(2), R: Math.round });
+  ok('uma mistura só não compara', vm([puxa(1, 92, 6, 230)]).n === -1);
+  ok('ponto recuou: mapa leva em conta', vm([puxa(1, 92, 6, 230), puxa(2, 70, 3, 230)]).n === 0);
+  ok('tudo igual: atenção', vm([puxa(1, 92, 6, 230), puxa(2, 70, 6, 230)]).n === 1);
+  ok('ponto avançou: grave', vm([puxa(1, 92, 6, 230), puxa(2, 70, 8, 230)]).n === 2);
+  ok('atraso saiu do zero: grave', vm([puxa(1, 92, 6, 230), puxa(2, 70, 3, 230, -1.5)]).n === 2); }
 const D = require('../dados.js'), motor = { cru: '0042FD', c: 'P0042', t: 'FD', agora: false };
 ok('número da VW não vira letra errada', D.dizDtc(motor, 'Motor').startsWith('P1647') && D.dizDtc({ cru: '010600', c: 'P0106' }, 'Central').startsWith('Código interno'));
 m = a.analisa({ h, v, mf, cod: { conf: ['P0444'], pend: [] }, mod: { em: 0, o: [{ nome: 'Motor', l: [motor, { cru: '00108C', c: 'P0010', t: '8C', agora: true }] }] } }).find(x => x.s === 'Códigos e EPC');
