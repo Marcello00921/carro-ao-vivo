@@ -14,6 +14,10 @@ const juntos = fs.readFileSync(path.join(__dirname, '../carrega.js'), 'utf8').ma
 { const src = fs.readFileSync(path.join(__dirname, '../carro.js'), 'utf8'), i = src.indexOf('function somaEstudo'), f = src.indexOf('async function estuda');
   const E2 = { estudo: {} }, y = new Function('A', 'W', 'REFS', 'E', src.slice(i, f) + '; return { somaEstudo, parecido };')(d => d[0], d => d[0] * 256 + d[1], ['rpm', 'agua'], E2); for (let n = 0; n < 100; n++) { const r = 900 + n * 20; y.somaEstudo('X', [r * 4 >> 8, r * 4 & 255], { rpm: r, agua: 90 + n % 3 }); }
   const q = y.parecido(E2.estudo.X); ok('estudo acha que o código anda com o giro', q[0][0] === 'rpm' && q[0][1] > .99 && Math.abs(q[1][1]) < .2, JSON.stringify(q)); }
+{ global.meio ??= a.meio; const M = require('../mistura.js'), q = [[4510, 229], [4600, 232], [4700, 228], [4800, 226], [4900, 222], [5000, 218], [5100, 216], [5200, 214]], faz = em => ({ em, vale: true, eta: 92, c: ['ms', 'rpm', 'map', 'lamr', 'trilho', 'altap'], l: q.map(([r, m], j) => [j * 300, r, m, .82, 250 * (1.9 - .0038 * m / .82), 250]) }), c = M.misturaQueCabe([faz(1), faz(2)]);
+  ok('gasolina para baixar o etanol fecha a conta', Math.abs((29 * .92 + M.litrosGasolina(29, .92, .85) * .25) / (29 + M.litrosGasolina(29, .92, .85)) - .85) < 1e-9 && M.litrosGasolina(29, .85, .9) === 0);
+  ok('acha a mistura que cabe', c && Math.abs((1.9 - .0038 * c.pico * M.arPorLitro(.92) / M.arPorLitro(c.e)) - .94) < .002, c?.e.toFixed(3));
+  ok('com uma puxada só não inventa', M.misturaQueCabe([faz(1)]) === null); }
 const D = require('../dados.js'), motor = { cru: '0042FD', c: 'P0042', t: 'FD', agora: false };
 ok('número da VW não vira letra errada', D.dizDtc(motor, 'Motor').startsWith('P1647') && D.dizDtc({ cru: '010600', c: 'P0106' }, 'Central').startsWith('Código interno'));
 m = a.analisa({ h, v, mf, cod: { conf: ['P0444'], pend: [] }, mod: { em: 0, o: [{ nome: 'Motor', l: [motor, { cru: '00108C', c: 'P0010', t: '8C', agora: true }] }] } }).find(x => x.s === 'Códigos e EPC');

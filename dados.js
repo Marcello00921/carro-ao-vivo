@@ -77,6 +77,8 @@ const DID = {
   '171C': ['fc4', 'Mistura, cil. 4', '×', d => W(d) / 8192, 2, 2, .5, 1.5, 'suposição'],
   '136E': ['came', 'Comando de admissão: real', '°', d => S(d) / 125, 0, 2, -90, 90, 'confirmado'],
   '1373': ['camp', 'Comando de admissão: pedido', '°', d => S(d) / 125, 0, 2, -90, 90, 'confirmado'],
+  // Em 31/12 bateu com o 24FC e com a porcentagem comum (2F): 29,0 L, 28,8 L e 57,6% de 50 L.
+  '14B4': ['litros', 'Combustível no tanque', 'L', d => W(d) / 100, 1, 2, 0, 80, 'confirmado'],
   '11BD': ['oleo', 'Óleo do motor', '°C', d => W(d) / 10 - 273.1, 0, 2, -40, 170, 'suposição'],
 };
 // Códigos que a base conhece e que valem perguntar com o motor desligado. Só leitura.

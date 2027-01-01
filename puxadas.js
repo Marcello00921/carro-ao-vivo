@@ -48,7 +48,7 @@ function linhaPuxada(p) {
     el('button', { class: 'bt b2', onclick: () => { dupla = [p.em, dupla?.[0] ?? null]; if (dupla[0] === dupla[1]) dupla[1] = null; TELAS.find(t => t.id === 'puxadas').chave = null; desenha(); scrollTo(0, 0); } }, 'Pôr na comparação'));
   return el('section', { class: 'card n' + p.nivel }, el('button', { 'aria-expanded': 'false', onclick: e => { det.hidden = !det.hidden; e.currentTarget.setAttribute('aria-expanded', !det.hidden); } }, selo(el('span', { class: 'sel' }), p.nivel), el('span', {}, el('strong', {}, horaDe(p.em)), el('em', {}, `${RESULTADO[p.nivel]}. ${p.eta ? `Etanol ${R(p.eta)}%, ` : ''}até ${MIL(p.giro)} giros`)), el('span', { class: 'gr' }, f?.altap ? pct(f.trilho / f.altap) : p.razao ? pct(p.razao) : p.trilho ? R(p.trilho) + ' bar' : '')), det);
 }
-TELAS.push({ id: 'puxadas', nome: 'Puxadas', chave: null, monta(r) { r.append(el('h2', {}, 'Puxadas'), el('div', { id: 'px' })); }, pinta() {
+TELAS.push({ id: 'puxadas', nome: 'Puxadas', chave: null, monta(r) { r.append(el('h2', {}, 'Puxadas e mistura'), el('div', { id: 'mx' }), el('div', { id: 'px' })); }, pinta() { pintaMistura();
   const l = [...E.puxadas].sort((a, b) => b.em - a.em), k = l.length + '|' + l[0]?.em + '|' + medida + '|' + dupla; if (k === this.chave) return; this.chave = k;
   if (!l.length) return $('px').replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma guardada ainda. A página guarda sozinha toda vez que o motor passa de 1,5 segundo com o pé embaixo.'));
   const m = MEDIDAS[medida], ach = em => l.find(p => p.em === em), v = l.filter(p => p.vale), a = ach(dupla?.[0]) ?? v[0] ?? l[0], b = dupla ? ach(dupla[1]) : v.find(p => p !== a), mm = melhorMistura(l);

@@ -1,6 +1,6 @@
 'use strict';
 // Conversa com o leitor, laço de leitura, memória das puxadas e viagens, e envio. A tela fica em tela.js.
-const VERSAO = 15;
+const VERSAO = 15.2;
 const u16 = h => `0000${h}-0000-1000-8000-00805f9b34fb`;
 // Serviços usados por leitores ELM327 BLE. O leitor não segue padrão: tentamos cada um.
 const SERV = [u16('18f0'), 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', u16('fff0'), u16('ffe0'), u16('ffe5'), '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
@@ -20,7 +20,7 @@ const poe = (k, v) => { val[k] = v; visto[k] = Date.now(); };
 // Valor velho não vale: depois do prazo, some.
 const fresco = (k, ms = 6000) => visto[k] && Date.now() - visto[k] <= ms ? val[k] : undefined;
 // Dado que muda devagar é lido de vez em quando e vale por mais tempo.
-const DEVAGAR = ['agua', 'ar', 'oleo', 'egt', 'fora', 'eta', 'baro', 'ltft', 'tcomb', 'cat', 'nf', 'bat', 'mf1', 'mf2', 'mf3', 'mf4', 'pi1', 'pi2', 'pi3', 'pi4', 'fc1', 'fc2', 'fc3', 'fc4', 'pt1', 'pt2', 'pt3', 'pt4', 'marcha', 'cabs', 'carga'];
+const DEVAGAR = ['agua', 'ar', 'oleo', 'egt', 'fora', 'eta', 'baro', 'ltft', 'tcomb', 'cat', 'nf', 'bat', 'mf1', 'mf2', 'mf3', 'mf4', 'pi1', 'pi2', 'pi3', 'pi4', 'fc1', 'fc2', 'fc3', 'fc4', 'pt1', 'pt2', 'pt3', 'pt4', 'marcha', 'cabs', 'carga', 'litros'];
 const prazo = k => DEVAGAR.includes(k) ? 60000 : 6000;
 const agora = () => { const o = {}; for (const k in val) { const v = fresco(k, prazo(k)); if (v !== undefined) o[k] = v; } return o; };
 
@@ -219,7 +219,7 @@ async function laco() {
         await leVW(['11D7', '11CE', '11A4']); if (i % 2) await leVW(['11C8', '2025', '1AB8']); await leVW(CARGA[i % 4]);
       } else {
         if (i % 2 === 0) await leVW(['11D7', '11CE', '11A4']); else await leVW(['11DD', '11C8', '2025', '1AB8']);
-        if (i % 4 === 1) await leVW(CARGA[(i - 1) / 4 % 4]); if (i % 12 === 3) { await leVW(['13F2', '13F5', '13F3']); await leVW(['13F4', '14CB', '1219']); } if (i % 6 === 2) await leVW(['136E', '1373']); if (i % 12 === 9) await leVW(G_TEMP);
+        if (i % 4 === 1) await leVW(CARGA[(i - 1) / 4 % 4]); if (i % 12 === 3) { await leVW(['13F2', '13F5', '13F3']); await leVW(['13F4', '14CB', '1219']); } if (i % 6 === 2) await leVW(['136E', '1373']); if (i % 12 === 9) await leVW(G_TEMP); if (i % 24 === 15) await leVW(['14B4']);
         if (i % 24 === 5) for (const g of G_PI) await leVW(g); if (i % 24 === 17) for (const g of G_FC) await leVW(g);
         if (cils.length && i % 3 === 1) await leIgnicao(cils[(i - 1) / 3 % cils.length]);
         if (i % 12 === 0) await le(LENTO); else if (i % 12 === 6) { await le(LENTO2); const m = (await cmd('ATRV')).match(/\d+\.\d+/); if (m) poe('bat', +m[0]); }
